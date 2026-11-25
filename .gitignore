@@ -1,0 +1,7 @@
+__pycache__/
+*.py[cod]
+*.aux
+*.log
+*.synctex.gz
+.DS_Store
+/examples/basic/*.pdf

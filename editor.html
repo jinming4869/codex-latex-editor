@@ -1,0 +1,1075 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="editor-token" content="__EDITOR_TOKEN__">
+  <title>LaTeX 编辑器</title>
+  <style>
+    :root {
+      color-scheme: light;
+      --ink: #252b28;
+      --secondary: #4e5c54;
+      --line: #d5dbd4;
+      --accent: #285c49;
+      --wash: #e8f0eb;
+      --paper: #fffefa;
+      --desk: #e9ece6;
+      --source-size: 13px;
+      font: 14px/1.5 Inter, "PingFang SC", "Microsoft YaHei", sans-serif;
+    }
+
+    * { box-sizing: border-box; }
+    [hidden] { display: none !important; }
+
+    body {
+      height: 100vh;
+      height: 100dvh;
+      margin: 0;
+      display: flex;
+      flex-direction: column;
+      background: var(--paper);
+      color: var(--ink);
+    }
+
+    header, footer, .toolbar, .modes, #searchbar, #pager, #referencePager, .size {
+      display: flex;
+      gap: 6px;
+      align-items: center;
+    }
+
+    header {
+      justify-content: space-between;
+      flex: none;
+      padding: 8px 12px;
+      border-bottom: 1px solid var(--line);
+      background: #f7f8f4;
+    }
+
+    .heading { min-width: 0; }
+    h1 { margin: 0; font-size: 16px; line-height: 1.25; }
+    #document { display: block; overflow: hidden; text-overflow: ellipsis; font-size: 11px; white-space: nowrap; color: var(--secondary); }
+    button, select, input, .link { font: inherit; color: inherit; }
+
+    button, .link {
+      padding: 4px 7px;
+      background: transparent;
+      border: 1px solid transparent;
+      border-radius: 5px;
+      cursor: pointer;
+      text-decoration: none;
+      white-space: nowrap;
+      font-size: 12px;
+    }
+
+    button:hover, .link:hover { background: var(--wash); }
+    button:disabled { cursor: default; opacity: .48; }
+    :focus-visible { outline: 2px solid #3b775b; outline-offset: 1px; }
+    [aria-pressed=true] { color: var(--accent); background: var(--wash); }
+    .modes { flex: none; gap: 1px; padding: 1px; border: 1px solid var(--line); border-radius: 6px; }
+
+    .primary {
+      color: white;
+      border-color: var(--accent);
+      background: var(--accent);
+    }
+
+    .primary:hover, .primary:focus-visible { background: #1e4637; }
+
+    main {
+      display: grid;
+      flex: 1;
+      min-height: 0;
+      grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    }
+
+    main[data-layout=source], main[data-layout=preview] { grid-template-columns: minmax(0, 1fr); }
+    main[data-layout=source] #previewPanel, main[data-layout=preview] #sourcePanel { display: none; }
+    main[data-layout=preview] #previewPanel { border-left: none; }
+
+    .panel, .preview-body { min-width: 0; min-height: 0; display: flex; flex-direction: column; }
+    .preview-body { flex: 1; }
+    #previewPanel { border-left: 1px solid var(--line); }
+    .toolbar, #searchbar { flex: none; flex-wrap: wrap; padding: 5px 8px; min-height: 39px; background: #fafbf7; border-bottom: 1px solid var(--line); }
+    .spacer { flex: 1 1 0; min-width: 0; }
+
+    select, input[type=search], input[type=number] {
+      min-width: 0;
+      padding: 3px 5px;
+      height: 28px;
+      border: 1px solid var(--line);
+      border-radius: 4px;
+      font-size: 12px;
+      background: #fff;
+    }
+
+    #sections { flex: 1 1 130px; max-width: 100%; }
+    #query { flex: 1; }
+    #searchbar { background: var(--wash); }
+    #hits { color: var(--secondary); font-size: 11px; }
+    #page { width: 45px; text-align: center; }
+    #total { min-width: 20px; font-size: 12px; }
+
+    textarea {
+      flex: 1;
+      width: 100%;
+      min-height: 0;
+      border: 0;
+      border-radius: 0;
+      padding: 12px 14px 24px;
+      resize: none;
+      background: var(--paper);
+      color: var(--ink);
+      caret-color: var(--accent);
+      font: var(--source-size)/1.7 Menlo, Consolas, "PingFang SC", monospace;
+      tab-size: 2;
+    }
+
+    textarea:focus-visible { outline: 2px solid #3b775b; outline-offset: -2px; }
+    textarea::selection { background: #cee4d7; }
+    #editor[wrap=soft] { white-space: pre-wrap; overflow-wrap: anywhere; }
+    #editor[wrap=off] { white-space: pre; overflow-x: auto; }
+
+    footer {
+      flex: none;
+      min-height: 33px;
+      justify-content: space-between;
+      flex-wrap: wrap;
+      border-top: 1px solid var(--line);
+      padding: 4px 8px;
+      background: #fafbf7;
+      color: var(--secondary);
+      font-size: 11px;
+    }
+
+    .size { gap: 1px; border: 1px solid var(--line); border-radius: 5px; background: var(--paper); }
+    .size button { padding: 0 5px; min-height: 22px; }
+    #position { flex: 1; min-width: 0; }
+    #save[data-kind=error], #build[data-kind=error], #imageError, #referenceError { color: #923d26; }
+    #build[data-kind=pending] { color: #6b4b1c; }
+    #build[data-kind=ready] { color: var(--accent); }
+    #save, #build { font-weight: 600; }
+
+    #canvas, #referenceCanvas {
+      flex: 1;
+      min-height: 0;
+      overflow: auto;
+      padding: 12px;
+      background: var(--desk);
+      text-align: center;
+      scrollbar-gutter: stable;
+    }
+
+    #sheet, #referenceSheet {
+      max-width: 100%;
+      height: auto;
+      background: white;
+      vertical-align: top;
+      box-shadow: 0 2px 10px #14271e27;
+    }
+
+    #canvas[data-zoom=actual] #sheet { max-width: none; }
+    .notice { margin: 0; padding: 8px 10px; font-size: 12px; background: #f3f6f0; }
+    #message, #referenceStatus { color: var(--secondary); }
+    #sourceConflict, #errors { background: #fff4de; color: #684c24; font-size: 12px; border-bottom: 1px solid #e9c88d; }
+    #sourceConflict { padding: 8px 10px; }
+    #sourceConflict button { border-color: #ba9d65; margin: 4px 4px 0 0; }
+    #errors { flex: none; max-height: 140px; overflow: auto; padding: 6px 8px; }
+    #errors summary { cursor: pointer; }
+    #log { overflow-wrap: anywhere; white-space: pre-wrap; margin: 6px 0 0; font-size: 11px; }
+
+    #referenceName { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    #referencePane { background: var(--desk); }
+    #referencePage { min-width: 35px; text-align: center; font-size: 12px; }
+
+    @media (max-width: 650px) {
+      header { padding: 6px 7px; }
+      button, .link { padding-inline: 5px; }
+      .toolbar { padding: 4px 5px; gap: 3px; }
+      #canvas, #referenceCanvas { padding: 7px; }
+      textarea { padding: 8px; }
+    }
+  </style>
+</head>
+<body>
+  <header>
+    <div class="heading">
+      <h1>LaTeX 编辑器</h1>
+      <span id="document" hidden></span>
+    </div>
+    <div class="modes" role="group" aria-label="编辑器布局">
+      <button data-layout="source" aria-pressed="false">源码</button>
+      <button data-layout="both" aria-pressed="true">双栏</button>
+      <button data-layout="preview" aria-pressed="false">PDF</button>
+    </div>
+  </header>
+
+  <div id="sourceConflict" role="alert" hidden>
+    磁盘上的源码也有修改。你的编辑已保留为草稿。
+    <div>
+      <button id="downloadDraft">下载草稿</button>
+      <button id="loadExternal">下载草稿并载入磁盘版本</button>
+    </div>
+  </div>
+
+  <main data-layout="both">
+    <section class="panel" id="sourcePanel" aria-label="LaTeX 源码">
+      <div class="toolbar">
+        <select id="sections" aria-label="选择要编辑的章节" disabled>
+          <option>全文源码</option>
+        </select>
+        <button id="searchToggle" aria-expanded="false" aria-controls="searchbar">查找</button>
+        <button id="wrap" aria-pressed="true">换行</button>
+        <button class="primary" id="compile" title="⌘S / Ctrl+S" disabled>保存并编译</button>
+      </div>
+      <div id="searchbar" hidden>
+        <input id="query" type="search" placeholder="查找全文" aria-label="查找全文">
+        <span id="hits" aria-live="polite"></span>
+        <button id="nextHit">下一处</button>
+        <button id="closeSearch" aria-label="关闭查找">×</button>
+      </div>
+      <textarea id="editor" wrap="soft" spellcheck="false" autocapitalize="off" autocomplete="off" aria-label="可编辑的 LaTeX 源码" disabled></textarea>
+      <footer>
+        <div class="size" role="group" aria-label="源码字号">
+          <button id="fontSmaller" aria-label="缩小源码字号">−</button>
+          <button id="fontSize" aria-label="恢复默认源码字号" title="恢复默认字号">13 px</button>
+          <button id="fontLarger" aria-label="放大源码字号">＋</button>
+        </div>
+        <span id="position"></span>
+        <span id="save" role="status">正在读取源码…</span>
+      </footer>
+    </section>
+
+    <section class="panel" id="previewPanel" aria-label="PDF 预览">
+      <div class="toolbar">
+        <div class="modes" role="group" aria-label="预览模式">
+          <button data-preview="live" aria-pressed="true" aria-controls="livePane">实时编译</button>
+          <button data-preview="reference" aria-pressed="false" aria-controls="referencePane">参考 PDF</button>
+        </div>
+        <span class="spacer"></span>
+        <input id="referenceFile" type="file" accept=".pdf,application/pdf" aria-label="选择参考 PDF" hidden>
+        <button id="chooseReference">载入参考 PDF</button>
+      </div>
+
+      <div class="preview-body" id="livePane">
+        <div class="toolbar">
+          <div id="pager" hidden>
+            <button id="prevPage" aria-label="上一页">‹</button>
+            <input id="page" type="number" min="1" value="1" aria-label="页码">
+            <span id="total"></span>
+            <button id="nextPage" aria-label="下一页">›</button>
+          </div>
+          <span class="spacer"></span>
+          <button id="zoom" aria-pressed="false" title="切换预览宽度" hidden>原尺寸</button>
+          <a id="pdfLink" class="link" target="_blank" rel="noopener" hidden>打开 PDF</a>
+          <a id="pdfDownload" class="link" download hidden>下载 PDF</a>
+        </div>
+        <details id="errors" hidden>
+          <summary>查看编译错误</summary>
+          <pre id="log"></pre>
+        </details>
+        <div id="canvas" data-zoom="fit">
+          <p id="message" class="notice">正在等待首次编译…</p>
+          <img id="sheet" alt="编译后的 PDF 页面" hidden>
+          <p id="imageError" role="alert" hidden>预览图载入失败。 <button id="retryPage">重新载入</button></p>
+        </div>
+        <footer>
+          <span id="caption"></span>
+          <span id="build" role="status">正在连接…</span>
+        </footer>
+      </div>
+
+      <div class="preview-body" id="referencePane" hidden>
+        <p class="notice">参考文件仅供对照。继续编辑会返回实时编译预览。</p>
+        <div class="toolbar" id="referenceActions" hidden>
+          <span id="referenceName"></span>
+          <span class="spacer"></span>
+          <a id="referenceLink" class="link" target="_blank" rel="noopener">打开参考文件</a>
+        </div>
+        <div class="toolbar" id="referencePager" aria-label="参考 PDF 页码" hidden>
+          <button id="previousReferencePage" aria-label="参考 PDF 上一页">‹</button>
+          <span id="referencePage" role="status"></span>
+          <button id="nextReferencePage" aria-label="参考 PDF 下一页">›</button>
+        </div>
+        <div id="referenceCanvas">
+          <p id="referenceStatus" class="notice" role="status">选择要对照的本地 PDF。</p>
+          <p id="referenceError" class="notice" role="alert" hidden></p>
+          <button id="retryReferencePage" hidden>重新载入参考页</button>
+          <img id="referenceSheet" alt="参考 PDF 页面" hidden>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <script>
+    'use strict';
+
+    const byId = id => document.getElementById(id);
+    const editor = byId('editor');
+    const sections = byId('sections');
+    const token = document.querySelector('meta[name="editor-token"]').content;
+    const fontSizeKey = 'codex-latex-editor.font-size';
+    const defaultFontSize = 13;
+    const saveDelay = 400;
+
+    let source = '';
+    let savedSource = '';
+    let sourceVersion = '';
+    let documentName = '';
+    let draftKey = '';
+    let initialized = false;
+    let composing = false;
+    let conflict = false;
+    let editCount = 0;
+    let saveTimer;
+    let savePromise;
+    let manualRequest = false;
+    let externalRequest = false;
+    let statusRequest = false;
+    let statusAgain = false;
+    let statusTimer;
+    let writeCount = 0;
+
+    let selectedSection = 'all';
+    let outline = [];
+    let viewStart = 0;
+    let viewEnd = 0;
+    let matchOffset = -1;
+    let lastQuery = '';
+    let fontSize = defaultFontSize;
+
+    let latest = null;
+    let connectionLost = false;
+    let requestedPage = 1;
+    let shown = null;
+    let pendingImage = null;
+    let failedImage = null;
+    let reference = null;
+    let referenceUpload;
+    let referenceImage;
+
+    function setStatus(id, text, kind = '') {
+      const element = byId(id);
+      if (element.textContent !== text) element.textContent = text;
+      element.dataset.kind = kind;
+    }
+
+    function updateFontSize(size) {
+      fontSize = Math.min(24, Math.max(10, size));
+      editor.style.setProperty('--source-size', fontSize + 'px');
+      byId('fontSize').textContent = fontSize + ' px';
+      byId('fontSmaller').disabled = fontSize === 10;
+      byId('fontLarger').disabled = fontSize === 24;
+      try { localStorage.setItem(fontSizeKey, String(fontSize)); } catch {}
+    }
+
+    try {
+      const storedSize = Number(localStorage.getItem(fontSizeKey));
+      if (Number.isInteger(storedSize) && storedSize >= 10) updateFontSize(storedSize);
+    } catch {}
+
+    byId('fontSmaller').onclick = () => updateFontSize(fontSize - 1);
+    byId('fontLarger').onclick = () => updateFontSize(fontSize + 1);
+    byId('fontSize').onclick = () => updateFontSize(defaultFontSize);
+
+    function setLayout(layout) {
+      document.querySelector('main').dataset.layout = layout;
+      for (const button of document.querySelectorAll('button[data-layout]')) {
+        button.setAttribute('aria-pressed', String(button.dataset.layout === layout));
+      }
+    }
+
+    for (const button of document.querySelectorAll('button[data-layout]')) {
+      button.onclick = () => setLayout(button.dataset.layout);
+    }
+
+    byId('wrap').onclick = () => {
+      const wrap = editor.wrap !== 'soft';
+      editor.wrap = wrap ? 'soft' : 'off';
+      byId('wrap').setAttribute('aria-pressed', String(wrap));
+    };
+
+    function isDirty() {
+      return source !== savedSource;
+    }
+
+    function storeDraft() {
+      if (!draftKey) return;
+      try {
+        if (isDirty() || savePromise || conflict) {
+          sessionStorage.setItem(draftKey, JSON.stringify({ text: source, version: sourceVersion }));
+        } else {
+          sessionStorage.removeItem(draftKey);
+        }
+      } catch {}
+    }
+
+    function nl(value) {
+      return value.replace(/\r\n?/g, '\n');
+    }
+
+    function rawPosition(raw, normalizedOffset) {
+      if (!raw.includes('\r')) return normalizedOffset;
+      let rawOffset = 0;
+      for (let offset = 0; offset < normalizedOffset && rawOffset < raw.length; offset++) {
+        if (raw[rawOffset] === '\r' && raw[rawOffset + 1] === '\n') rawOffset++;
+        rawOffset++;
+      }
+      return rawOffset;
+    }
+
+    function replaceEditedRange(raw, input) {
+      const old = nl(raw);
+      let start = 0;
+      let oldEnd = old.length;
+      let newEnd = input.length;
+      while (start < oldEnd && start < newEnd && old[start] === input[start]) start++;
+      while (oldEnd > start && newEnd > start && old[oldEnd - 1] === input[newEnd - 1]) {
+        oldEnd--;
+        newEnd--;
+      }
+      const lineEnd = raw.match(/\r\n|\r|\n/)?.[0] || '\n';
+      return raw.slice(0, rawPosition(raw, start)) +
+        input.slice(start, newEnd).replace(/\n/g, lineEnd) +
+        raw.slice(rawPosition(raw, oldEnd));
+    }
+
+    function rebuildOutline() {
+      const headings = /^[ \t]*\\(arttitle|mainhead|subhead|(?:chapter|(?:sub){0,2}section)\*?)(?:\[[^\]\r\n]*\])?\{((?:[^{}\r\n]|\{[^{}\r\n]*\})*)\}/gm;
+      outline = [{ id: 'all', title: '全文源码', depth: 0, start: 0, end: source.length }];
+      const open = [];
+      const repetitions = new Map();
+      for (const match of source.matchAll(headings)) {
+        const type = match[1];
+        const title = type === 'arttitle' ? '标题与题记' : match[2].replace(/\\[a-z]+|[{}]/gi, '').trim();
+        if (!title) continue;
+        const depth = /^(arttitle|chapter)/.test(type) ? 0 : /^(mainhead|section)/.test(type)
+          ? 1 : type.startsWith('subsubsection') ? 3 : 2;
+        const base = type + ':' + title;
+        const count = (repetitions.get(base) || 0) + 1;
+        repetitions.set(base, count);
+        const item = { id: base + ':' + count, title, depth, start: match.index, end: source.length };
+
+        while (open.length && (open.at(-1).depth >= depth || open.at(-1).id.startsWith('arttitle:'))) {
+          open.pop().end = item.start;
+        }
+        open.push(item);
+        outline.push(item);
+      }
+
+      sections.replaceChildren(...outline.map(item => {
+        const option = document.createElement('option');
+        option.value = item.id;
+        option.textContent = '　'.repeat(Math.max(0, item.depth - 1)) + item.title;
+        return option;
+      }));
+      sections.value = selectedSection;
+      sections.disabled = false;
+    }
+
+    sections.addEventListener('pointerdown', rebuildOutline);
+    sections.addEventListener('focus', rebuildOutline);
+
+    function updatePosition() {
+      const before = nl(source.slice(0, viewStart)) + editor.value.slice(0, editor.selectionStart);
+      const lines = before.split('\n');
+      byId('position').textContent = '第 ' + lines.length + ' 行 · 第 ' +
+        (Array.from(lines.at(-1)).length + 1) + ' 列';
+    }
+
+    function showSection(id, caret = 0) {
+      const item = outline.find(entry => entry.id === id) || outline[0];
+      selectedSection = item.id;
+      sections.value = item.id;
+      viewStart = item.start;
+      viewEnd = item.end;
+      editor.value = nl(source.slice(viewStart, viewEnd));
+      editor.setSelectionRange(caret, caret);
+      editor.scrollTop = 0;
+      updatePosition();
+    }
+
+    sections.onchange = () => {
+      const chosen = sections.value;
+      rebuildOutline();
+      showSection(chosen);
+      editor.focus();
+    };
+
+    for (const event of ['click', 'keyup', 'select']) {
+      editor.addEventListener(event, updatePosition);
+    }
+
+    function toggleSearch(open) {
+      byId('searchbar').hidden = !open;
+      byId('searchToggle').setAttribute('aria-expanded', String(open));
+      if (open) {
+        byId('query').focus();
+        byId('query').select();
+      } else {
+        editor.focus();
+      }
+    }
+
+    function findNext() {
+      const query = byId('query').value;
+      if (!query) return;
+      const normalized = nl(source);
+      const after = query === lastQuery ? matchOffset + query.length : 0;
+      let start = normalized.indexOf(query, after);
+      if (start < 0) start = normalized.indexOf(query);
+      lastQuery = query;
+      matchOffset = start;
+      byId('hits').textContent = start < 0 ? '无结果' : '';
+      if (start < 0) return;
+
+      const rawStart = rawPosition(source, start);
+      const rawEnd = rawPosition(source, start + query.length);
+      rebuildOutline();
+      const item = outline.find(entry => entry.id === selectedSection && entry.start <= rawStart && entry.end >= rawEnd)
+        || outline.filter(entry => entry.start <= rawStart && entry.end >= rawEnd).at(-1);
+      showSection(item.id);
+      const offset = nl(source.slice(viewStart, rawStart)).length;
+      editor.focus();
+      editor.setSelectionRange(offset, offset + query.length);
+      const lineHeight = parseFloat(getComputedStyle(editor).lineHeight);
+      const precedingLines = editor.value.slice(0, offset).split('\n').length - 1;
+      editor.scrollTop = Math.max(0, precedingLines * lineHeight - editor.clientHeight / 3);
+      updatePosition();
+    }
+
+    byId('searchToggle').onclick = () => toggleSearch(byId('searchbar').hidden);
+    byId('closeSearch').onclick = () => toggleSearch(false);
+    byId('nextHit').onclick = findNext;
+    byId('query').onkeydown = event => {
+      if (event.isComposing) return;
+      if (event.key === 'Enter') findNext();
+      if (event.key === 'Escape') toggleSearch(false);
+    };
+
+    function setPreviewMode(mode) {
+      byId('livePane').hidden = mode !== 'live';
+      byId('referencePane').hidden = mode !== 'reference';
+      for (const button of document.querySelectorAll('button[data-preview]')) {
+        button.setAttribute('aria-pressed', String(button.dataset.preview === mode));
+      }
+    }
+
+    for (const button of document.querySelectorAll('button[data-preview]')) {
+      button.onclick = () => setPreviewMode(button.dataset.preview);
+    }
+
+    function showReferenceError(message) {
+      byId('referenceStatus').hidden = true;
+      byId('referenceError').textContent = message;
+      byId('referenceError').hidden = false;
+    }
+
+    function renderReferencePage(page) {
+      if (!reference || page < 1 || page > reference.pages) return;
+      reference.page = page;
+      byId('referencePage').textContent = page + ' / ' + reference.pages;
+      byId('previousReferencePage').disabled = page === 1;
+      byId('nextReferencePage').disabled = page === reference.pages;
+      byId('referenceError').hidden = true;
+      byId('retryReferencePage').hidden = true;
+      byId('referenceStatus').textContent = '正在载入参考页…';
+      byId('referenceStatus').hidden = false;
+
+      const image = new Image();
+      referenceImage = image;
+      image.id = 'referenceSheet';
+      image.alt = '参考 PDF 第 ' + page + ' 页';
+      image.onload = () => {
+        if (referenceImage !== image) return;
+        byId('referenceSheet').replaceWith(image);
+        byId('referenceStatus').hidden = true;
+        byId('referenceCanvas').scrollTop = 0;
+      };
+      image.onerror = () => {
+        if (referenceImage !== image) return;
+        showReferenceError('参考页载入失败。');
+        byId('retryReferencePage').hidden = false;
+      };
+      image.src = '/api/reference/page?' + new URLSearchParams({ n: String(page), v: reference.id });
+    }
+
+    byId('previousReferencePage').onclick = () => renderReferencePage(reference.page - 1);
+    byId('nextReferencePage').onclick = () => renderReferencePage(reference.page + 1);
+    byId('retryReferencePage').onclick = () => renderReferencePage(reference.page);
+    byId('chooseReference').onclick = () => byId('referenceFile').click();
+    byId('referenceFile').onchange = async () => {
+      const input = byId('referenceFile');
+      const file = input.files[0];
+      input.value = '';
+      if (!file) return;
+
+      referenceUpload?.abort();
+      referenceImage = null;
+      reference = null;
+      const upload = new AbortController();
+      referenceUpload = upload;
+      const timeout = setTimeout(() => upload.abort(), 35000);
+      setPreviewMode('reference');
+      byId('referenceError').hidden = true;
+      byId('retryReferencePage').hidden = true;
+      byId('referenceSheet').hidden = true;
+      byId('referenceActions').hidden = true;
+      byId('referencePager').hidden = true;
+      byId('referenceStatus').textContent = '正在载入参考 PDF…';
+      byId('referenceStatus').hidden = false;
+      try {
+        if (file.size > 32 * 1024 * 1024) throw new Error('参考 PDF 的大小上限为 32 MiB。');
+        const response = await fetch('/api/reference', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/pdf', 'X-Editor-Token': token },
+          body: file,
+          signal: upload.signal,
+        });
+        if (!response.ok) {
+          const message = response.status === 400 ? '无法读取 PDF。请选择有效、未加密的 PDF。'
+            : response.status === 413 ? '参考 PDF 的大小上限为 32 MiB。'
+            : '参考 PDF 载入失败，请重试。';
+          throw new Error(message);
+        }
+        const data = await response.json();
+        if (referenceUpload !== upload) return;
+        reference = { id: data.referenceId, pages: data.pages, page: 1 };
+        byId('referenceName').textContent = file.name;
+        byId('referenceLink').href = '/reference.pdf?' + new URLSearchParams({ v: reference.id });
+        byId('referenceActions').hidden = false;
+        byId('referencePager').hidden = reference.pages === 1;
+        renderReferencePage(1);
+      } catch (error) {
+        if (referenceUpload !== upload) return;
+        showReferenceError(error.name === 'AbortError' ? '载入参考 PDF 超时，请重试。' : error.message);
+      } finally {
+        clearTimeout(timeout);
+      }
+    };
+
+    async function requestJSON(path, payload) {
+      const options = { cache: 'no-store', signal: AbortSignal.timeout(5000) };
+      if (payload !== undefined) {
+        options.method = 'POST';
+        options.headers = { 'Content-Type': 'application/json', 'X-Editor-Token': token };
+        options.body = JSON.stringify(payload);
+      }
+      const response = await fetch(path, options);
+      if (response.ok) return response.json();
+      const error = new Error('HTTP ' + response.status);
+      error.status = response.status;
+      throw error;
+    }
+
+    function useDisk(data) {
+      const caret = initialized ? editor.selectionStart : 0;
+      const scroll = initialized ? editor.scrollTop : 0;
+      sourceVersion = data.version;
+      source = savedSource = data.text;
+      initialized = true;
+      editCount++;
+      rebuildOutline();
+      showSection(selectedSection, caret);
+      editor.scrollTop = scroll;
+      editor.disabled = false;
+      byId('compile').disabled = false;
+      setStatus('save', '已保存');
+      storeDraft();
+    }
+
+    function setConflict() {
+      conflict = true;
+      clearTimeout(saveTimer);
+      byId('sourceConflict').hidden = false;
+      byId('compile').disabled = true;
+      setStatus('save', '源码冲突', 'error');
+      storeDraft();
+      updatePreviewStatus();
+    }
+
+    function downloadDraft() {
+      const link = document.createElement('a');
+      const url = URL.createObjectURL(new Blob([source], { type: 'application/x-tex;charset=utf-8' }));
+      const basename = (documentName.split('/').at(-1) || 'main.tex').replace(/\.tex$/i, '');
+      link.href = url;
+      link.download = basename + '-draft-' + new Date().toISOString().replace(/[:.]/g, '-') + '.tex';
+      link.click();
+      setTimeout(() => URL.revokeObjectURL(url), 10000);
+    }
+
+    byId('downloadDraft').onclick = downloadDraft;
+    byId('loadExternal').onclick = async () => {
+      try {
+        const data = await requestJSON('/api/source');
+        downloadDraft();
+        conflict = false;
+        byId('sourceConflict').hidden = true;
+        useDisk(data);
+        queueStatus(0);
+      } catch {
+        setStatus('save', '磁盘版本载入失败', 'error');
+      }
+    };
+
+    async function readExternal() {
+      if (externalRequest || !initialized || savePromise || composing || conflict) return;
+      if (isDirty()) {
+        setConflict();
+        return;
+      }
+      const previous = sourceVersion;
+      const sequence = editCount;
+      externalRequest = true;
+      try {
+        const data = await requestJSON('/api/source');
+        if (sequence !== editCount || previous !== sourceVersion || savePromise || composing || conflict) return;
+        if (data.version !== sourceVersion) useDisk(data);
+      } catch {
+        // The next status poll can reload the source.
+      } finally {
+        externalRequest = false;
+      }
+    }
+
+    function scheduleSave(delay = saveDelay) {
+      clearTimeout(saveTimer);
+      if (isDirty() && !conflict && !composing) saveTimer = setTimeout(saveCurrent, delay);
+    }
+
+    function onEdit() {
+      const edited = replaceEditedRange(source.slice(viewStart, viewEnd), editor.value);
+      source = source.slice(0, viewStart) + edited + source.slice(viewEnd);
+      viewEnd = viewStart + edited.length;
+      editCount++;
+      updatePosition();
+      setPreviewMode('live');
+      storeDraft();
+      setStatus('save', conflict ? '源码冲突' : composing ? '输入中' :
+        savePromise ? '保存中…' : isDirty() ? '等待保存' : '已保存', conflict ? 'error' : '');
+      updatePreviewStatus();
+      scheduleSave();
+    }
+
+    editor.addEventListener('input', onEdit);
+    editor.addEventListener('compositionstart', () => {
+      composing = true;
+      clearTimeout(saveTimer);
+      updatePreviewStatus();
+    });
+    editor.addEventListener('compositionend', () => {
+      composing = false;
+      onEdit();
+    });
+
+    function saveCurrent(allowEmpty = false) {
+      clearTimeout(saveTimer);
+      if (savePromise) return savePromise;
+      if (!initialized || !isDirty() || conflict || composing) return Promise.resolve(false);
+      if (!source.trim() && !allowEmpty) {
+        setStatus('save', '空白源码待确认', 'error');
+        return Promise.resolve(false);
+      }
+      const candidate = source;
+      writeCount++;
+      setStatus('save', '保存中…');
+      savePromise = writeSource(candidate);
+      updatePreviewStatus();
+      return savePromise;
+    }
+
+    async function writeSource(candidate) {
+      let retry = saveDelay;
+      let ok = false;
+      try {
+        const data = await requestJSON('/api/source', { text: candidate, version: sourceVersion });
+        sourceVersion = data.version;
+        savedSource = candidate;
+        ok = true;
+        setStatus('save', isDirty() ? '等待保存' : '已保存');
+      } catch (error) {
+        if (error.status === 409) {
+          setConflict();
+        } else if (error.status >= 400 && error.status < 500) {
+          retry = 0;
+          setStatus('save', '保存失败（' + error.status + '）', 'error');
+        } else {
+          retry = 2500;
+          setStatus('save', '保存未确认，将重试', 'error');
+        }
+      } finally {
+        savePromise = null;
+        writeCount++;
+        storeDraft();
+        updatePreviewStatus();
+        queueStatus(0);
+        if (retry) scheduleSave(retry);
+      }
+      return ok;
+    }
+
+    async function saveAndCompile() {
+      if (!initialized || conflict || composing || manualRequest) return;
+      setPreviewMode('live');
+      manualRequest = true;
+      const force = !isDirty() && !savePromise;
+      try {
+        if (savePromise) await savePromise;
+        if (isDirty()) {
+          const empty = !source.trim();
+          if (empty && !confirm('把当前文件保存为空白源码？')) return;
+          if (!await saveCurrent(empty)) return;
+        }
+        if (isDirty() || conflict || composing) return;
+        await requestJSON('/api/compile', { version: sourceVersion, force });
+      } catch (error) {
+        if (error.status === 409) {
+          queueStatus(0);
+        } else {
+          setStatus('save', '编译请求失败，仍会自动检查', 'error');
+        }
+      } finally {
+        manualRequest = false;
+        queueStatus(0);
+      }
+    }
+
+    byId('compile').onclick = saveAndCompile;
+    document.addEventListener('keydown', event => {
+      if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 's' && !event.isComposing) {
+        event.preventDefault();
+        void saveAndCompile();
+      }
+    });
+    window.addEventListener('beforeunload', event => {
+      if (!isDirty() && !savePromise && !conflict) return;
+      storeDraft();
+      event.preventDefault();
+      event.returnValue = '';
+    });
+
+    function pdfUrl(buildId) {
+      return '/preview.pdf?' + new URLSearchParams({ v: buildId });
+    }
+
+    function matchesSource() {
+      return initialized && latest?.state === 'ready' &&
+        latest.sourceVersion === sourceVersion && latest.pdfVersion === sourceVersion &&
+        !isDirty() && !savePromise && !composing && !conflict && !connectionLost;
+    }
+
+    function updatePreviewStatus() {
+      const current = matchesSource();
+      const hasPreview = Boolean(shown);
+      const sameBuild = hasPreview && shown.buildId === latest?.buildId;
+      const ready = current && sameBuild;
+      const prior = hasPreview ? ' · 显示上次结果' : '';
+      let label;
+      let kind = '';
+
+      if (connectionLost) {
+        label = '连接中断，正在重试' + prior;
+        kind = 'error';
+      } else if (conflict) {
+        label = '源码冲突' + prior;
+        kind = 'error';
+      } else if (composing || isDirty() || savePromise) {
+        const saveLabel = byId('save');
+        if (composing) {
+          label = '输入中' + prior;
+          kind = 'pending';
+        } else if (saveLabel.dataset.kind === 'error') {
+          label = saveLabel.textContent + prior;
+          kind = 'error';
+        } else {
+          label = (savePromise ? '保存中…' : '等待保存') + prior;
+          kind = 'pending';
+        }
+      } else if (latest?.state === 'error' && latest.sourceVersion === sourceVersion) {
+        label = '编译失败' + prior;
+        kind = 'error';
+      } else if (failedImage && latest?.buildId === failedImage.buildId) {
+        label = '预览载入失败' + prior;
+        kind = 'error';
+      } else if (pendingImage) {
+        label = '载入预览…';
+        kind = 'pending';
+      } else if (ready) {
+        label = '已编译 · 与源码同步';
+        kind = 'ready';
+      } else if (latest && initialized) {
+        label = (latest.sourceVersion !== sourceVersion ? '正在同步源码…' : '编译中…') + prior;
+        kind = 'pending';
+      } else {
+        label = '正在连接…';
+      }
+      setStatus('build', label, kind);
+
+      const errors = byId('errors');
+      const error = latest?.state === 'error' && latest.sourceVersion === sourceVersion;
+      errors.hidden = !error;
+      const log = byId('log');
+      const diagnostics = error ? String(latest.error || '编译器未返回详情。') : '';
+      if (log.textContent !== diagnostics) log.textContent = diagnostics;
+
+      const pdfLink = byId('pdfLink');
+      const download = byId('pdfDownload');
+      pdfLink.hidden = download.hidden = !hasPreview;
+      byId('zoom').hidden = !hasPreview;
+      if (hasPreview) {
+        pdfLink.href = download.href = pdfUrl(shown.buildId);
+        pdfLink.textContent = ready ? '打开 PDF' : '打开上次 PDF';
+        download.textContent = ready ? '下载 PDF' : '下载上次 PDF';
+        const basename = documentName.split('/').at(-1) || 'main.tex';
+        download.download = basename.replace(/\.tex$/i, '') + (ready ? '.pdf' : '-previous.pdf');
+      }
+      byId('message').hidden = hasPreview;
+      if (!hasPreview) byId('message').textContent = error ? '等待一次成功编译。' : '正在等待首次编译…';
+    }
+
+    function wantPage(page, resetScroll = false) {
+      if (!latest?.buildId || !latest.pages) return;
+      const total = latest.pages;
+      requestedPage = Math.max(1, Math.min(total, Math.round(Number(page)) || 1));
+      const buildId = latest.buildId;
+      const pageNumber = requestedPage;
+      const alreadyChosen = item => item?.buildId === buildId && item.page === pageNumber;
+
+      const pageInput = byId('page');
+      if (document.activeElement !== pageInput) pageInput.value = pageNumber;
+      pageInput.max = total;
+      byId('pager').hidden = false;
+      byId('total').textContent = '/ ' + total;
+      byId('prevPage').disabled = pageNumber === 1;
+      byId('nextPage').disabled = pageNumber === total;
+
+      if (alreadyChosen(pendingImage) || alreadyChosen(failedImage)) return;
+      if (alreadyChosen(shown)) {
+        pendingImage = null;
+        failedImage = null;
+        byId('imageError').hidden = true;
+        return;
+      }
+
+      const record = { buildId, page: pageNumber };
+      pendingImage = record;
+      failedImage = null;
+      byId('imageError').hidden = true;
+      const image = new Image();
+      image.id = 'sheet';
+      image.alt = 'PDF 第 ' + pageNumber + ' 页';
+      image.onload = () => {
+        if (pendingImage !== record) return;
+        byId('sheet').replaceWith(image);
+        if (resetScroll || !shown) byId('canvas').scrollTop = 0;
+        shown = record;
+        pendingImage = null;
+        byId('caption').textContent = '第 ' + pageNumber + ' 页 / 共 ' + total + ' 页';
+        updatePreviewStatus();
+      };
+      image.onerror = () => {
+        if (pendingImage !== record) return;
+        pendingImage = null;
+        failedImage = record;
+        byId('imageError').hidden = false;
+        updatePreviewStatus();
+      };
+      image.src = '/api/page?' + new URLSearchParams({ n: String(pageNumber), v: buildId });
+    }
+
+    function changePage(page) {
+      wantPage(page, true);
+      updatePreviewStatus();
+    }
+
+    byId('prevPage').onclick = () => changePage(requestedPage - 1);
+    byId('nextPage').onclick = () => changePage(requestedPage + 1);
+    byId('page').onchange = () => changePage(byId('page').value);
+    byId('page').onkeydown = event => {
+      if (event.key === 'Enter') byId('page').blur();
+    };
+    byId('retryPage').onclick = () => {
+      failedImage = null;
+      changePage(requestedPage);
+    };
+    byId('zoom').onclick = () => {
+      const canvas = byId('canvas');
+      const actual = canvas.dataset.zoom !== 'actual';
+      canvas.dataset.zoom = actual ? 'actual' : 'fit';
+      byId('zoom').textContent = actual ? '适应宽度' : '原尺寸';
+      byId('zoom').setAttribute('aria-pressed', String(actual));
+    };
+
+    function queueStatus(delay) {
+      clearTimeout(statusTimer);
+      if (statusRequest) {
+        if (delay === 0) statusAgain = true;
+        return;
+      }
+      statusTimer = setTimeout(refreshStatus, delay);
+    }
+
+    function setDocument(name) {
+      if (!name || name === documentName) return;
+      documentName = name;
+      byId('document').textContent = documentName;
+      byId('document').hidden = false;
+    }
+
+    async function refreshStatus() {
+      statusRequest = true;
+      const previousWrites = writeCount;
+      try {
+        const data = await requestJSON('/api/status');
+        connectionLost = false;
+        if (previousWrites !== writeCount || savePromise) return;
+        latest = data;
+        setDocument(data.document);
+        if (data.buildId) wantPage(requestedPage);
+        if (data.sourceVersion && data.sourceVersion !== sourceVersion) await readExternal();
+      } catch {
+        connectionLost = true;
+      } finally {
+        updatePreviewStatus();
+        statusRequest = false;
+        const compiling = savePromise || latest?.state === 'building';
+        const delay = statusAgain ? 0 : connectionLost ? 1800 : compiling ? 350 : 900;
+        statusAgain = false;
+        queueStatus(delay);
+      }
+    }
+
+    async function init() {
+      try {
+        const status = await requestJSON('/api/status');
+        const data = await requestJSON('/api/source');
+        setDocument(status.document || data.document || 'main.tex');
+        draftKey = 'codex-latex-editor.draft:' + (status.projectId || data.projectId || token) + ':' + documentName;
+        let draft;
+        try { draft = JSON.parse(sessionStorage.getItem(draftKey)); } catch {}
+        useDisk(data);
+        if (draft && typeof draft.text === 'string' && draft.text !== data.text) {
+          source = draft.text;
+          rebuildOutline();
+          showSection('all');
+          if (draft.version === data.version) {
+            setStatus('save', '草稿已恢复，等待保存');
+            storeDraft();
+            scheduleSave();
+          } else {
+            sourceVersion = draft.version || '';
+            setConflict();
+          }
+        }
+        queueStatus(0);
+      } catch {
+        setStatus('save', '连接失败，正在重试', 'error');
+        setStatus('build', '连接失败，正在重试', 'error');
+        setTimeout(init, 1500);
+      }
+    }
+
+    void init();
+  </script>
+</body>
+</html>
