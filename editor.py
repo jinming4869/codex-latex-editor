@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Serve an editable local TeX document and its compiled PDF on localhost."""
+"""Edit a local TeX document or a PDF on localhost."""
 
 import argparse
 from collections import OrderedDict
@@ -17,13 +17,18 @@ import stat
 import subprocess
 import tempfile
 import threading
-from urllib.parse import parse_qs, urlsplit
+from urllib.parse import parse_qs, quote, unquote, urlsplit
 import webbrowser
+
+from pdf_document import PDF_AVAILABLE, PdfDocument, PdfError
 
 
 MAX_SOURCE = 4 * 1024 * 1024
 MAX_REQUEST = MAX_SOURCE * 6 + 1024
-MAX_REFERENCE = 32 * 1024 * 1024
+MAX_PDF_BYTES = 32 * 1024 * 1024
+MAX_PDF_EDIT_REQUEST = 64 * 1024
+PDF_SESSIONS_KEPT = 8
+PDF_SESSION_PATH = re.compile(r"/api/pdf/([a-f0-9]{32})(?:/(page|image|edit|download|source))?")
 POLL_SECONDS = 0.4
 BUILD_TIMEOUT = 90
 PREVIEWS_KEPT = 3
@@ -52,12 +57,102 @@ def command(args, cwd, timeout):
     return log
 
 
+def valid_filename(name, suffix):
+    if not isinstance(name, str) or not name.lower().endswith(suffix):
+        return False
+    try:
+        return len(name.encode("utf-8")) <= 240 and not any(
+            char in "/\\" or ord(char) < 32 or ord(char) == 127 for char in name)
+    except UnicodeEncodeError:
+        return False
+
+
+def stage_tex_source(scratch, name, content, resource_dir=None):
+    inputs = scratch / "input"
+    inputs.mkdir()
+    staged = inputs / name
+    staged.write_bytes(content)
+    if resource_dir is not None:
+        for resource in resource_dir.iterdir():
+            if resource.name.startswith(".") or resource.name == name:
+                continue
+            (inputs / resource.name).symlink_to(resource, target_is_directory=resource.is_dir())
+    return staged
+
+
 @dataclass
 class Preview:
     folder: Path
     pages: int
     readers: int = 0
     render_lock: threading.Lock = field(default_factory=threading.Lock)
+
+
+class PdfSession:
+    def __init__(self, data, name, source_text="", document=None, resource_dir=None):
+        self.pdf = PdfDocument(data, name)
+        self.text = source_text
+        self.document = document
+        self.resource_dir = resource_dir
+        self.fine_edited = False
+
+    def info(self):
+        return {**self.pdf.info(), "fineEdited": self.fine_edited}
+
+    def source_info(self):
+        return {"text": self.text, "version": version(self.text.encode("utf-8")),
+                "document": self.document}
+
+    @staticmethod
+    def source_bytes(text):
+        try:
+            raw = text.encode("utf-8")
+        except UnicodeEncodeError:
+            raise RequestError(400, "LaTeX 源码须使用 UTF-8。") from None
+        if len(raw) > MAX_SOURCE:
+            raise RequestError(413, "LaTeX 源码超过 4 MiB。")
+        return raw
+
+    def attach_source(self, data):
+        name, text = data["document"], data["text"]
+        if not valid_filename(name, ".tex"):
+            raise RequestError(400, "请选择文件名有效的 .tex 源码。")
+        if data["pdfVersion"] != self.pdf.info()["version"]:
+            raise RequestError(409, "当前 PDF 已更新，请重新选取文件。")
+        self.source_bytes(text)
+        if self.document is not None:
+            raise RequestError(409, "当前 PDF 已加载配套源码。")
+        self.document, self.text = name, text
+        return self.source_info()
+
+    def compile(self, data, cache, tectonic):
+        source = self.source_info()
+        info = self.pdf.info()
+        if data["version"] != source["version"] or data["pdfVersion"] != info["version"]:
+            raise RequestError(409, "此文件已更新。请重新载入后再编译。")
+        if self.fine_edited and data.get("replaceFine") is not True:
+            raise RequestError(409, "当前 PDF 有精修改动。请确认后再使用 LaTeX 源码重新编译。")
+        text = data["text"]
+        raw = self.source_bytes(text)
+        if not text.strip():
+            raise RequestError(422, "请先输入或打开 LaTeX 源码。")
+        name = self.document or info["name"][:-4] + ".tex"
+        with tempfile.TemporaryDirectory(prefix="pdf-latex-", dir=cache) as work:
+            scratch = Path(work)
+            stage = stage_tex_source(scratch, name, raw, self.resource_dir)
+            try:
+                command([tectonic, "--only-cached", "--untrusted", "--outdir", str(scratch),
+                         "--", str(stage)], stage.parent, BUILD_TIMEOUT)
+                with (scratch / stage.with_suffix(".pdf").name).open("rb") as stream:
+                    output = stream.read(MAX_PDF_BYTES + 1)
+            except (OSError, RuntimeError) as exc:
+                raise RequestError(422, str(exc)) from exc
+        if len(output) > MAX_PDF_BYTES:
+            raise RequestError(413, "编译结果超过 32 MiB。")
+        self.pdf = PdfDocument(output, info["name"])
+        self.document, self.text = name, text
+        self.fine_edited = False
+        return self.source_info()
 
 
 class Editor:
@@ -79,10 +174,10 @@ class Editor:
         self.state = "building"
         self.error = ""
         self.previews = OrderedDict()
-        self.references = OrderedDict()
-        self.reference_cache = self.cache / "references"
-        self.reference_cache.mkdir()
         self.token = secrets.token_urlsafe(32)
+        self.pdf_lock = threading.Lock()
+        self.pdf_sessions = OrderedDict()
+        self.initial_pdf_id = None
 
     def read(self):
         # Reject special files and symlinks, even if the main path changed on disk.
@@ -163,23 +258,22 @@ class Editor:
         with self.lock:
             with contextlib.suppress(OSError, UnicodeError):
                 self.observe()
-            return dict(document=self.source.name, projectId=self.project_id, state=self.state,
-                        sourceVersion=self.source_version, pdfVersion=self.pdf_version,
-                        buildId=self.build_id, pages=self.pages, error=self.error)
+            state = dict(document=self.source.name, projectId=self.project_id, state=self.state,
+                         sourceVersion=self.source_version, pdfVersion=self.pdf_version,
+                         buildId=self.build_id, pages=self.pages, error=self.error,
+                         pdfEditingAvailable=PDF_AVAILABLE, pdfLatexSourceAvailable=PDF_AVAILABLE)
+        with self.pdf_lock:
+            initial_pdf = self.pdf_sessions.get(self.initial_pdf_id)
+            if initial_pdf is not None:
+                state["initialPdf"] = {"id": self.initial_pdf_id, **initial_pdf.info()}
+        return state
 
     def build(self, generation, digest, snapshot):
         with tempfile.TemporaryDirectory(prefix="compile-", dir=self.cache) as work:
             scratch = Path(work)
-            inputs = scratch / "input"
-            inputs.mkdir()
-            staged = inputs / self.source.name
-            staged.write_bytes(snapshot)
-            for resource in self.project.iterdir():
-                if resource.name.startswith(".") or resource == self.source:
-                    continue
-                (inputs / resource.name).symlink_to(resource, target_is_directory=resource.is_dir())
+            staged = stage_tex_source(scratch, self.source.name, snapshot, self.project)
             command([self.tools["tectonic"], "--only-cached", "--untrusted",
-                     "--outdir", str(scratch), "--", str(staged)], inputs, BUILD_TIMEOUT)
+                     "--outdir", str(scratch), "--", str(staged)], staged.parent, BUILD_TIMEOUT)
             pdf = scratch / staged.with_suffix(".pdf").name
             pages = self.pdf_pages(pdf)
             with self.lock:
@@ -194,7 +288,7 @@ class Editor:
                 self.previews[build_id] = Preview(folder, pages)
                 self.build_id, self.pdf_version, self.pages = build_id, digest, pages
                 self.state, self.error = "ready", ""
-                self.prune_previews(self.previews)
+                self.prune_previews()
 
     def pdf_pages(self, pdf):
         info = command([self.tools["pdfinfo"], str(pdf)], pdf.parent, 12)
@@ -203,24 +297,42 @@ class Editor:
             raise RuntimeError("The PDF has no pages.")
         return int(match[1])
 
-    def add_reference(self, data):
-        if not data.startswith(b"%PDF-"):
-            raise RequestError(400, "Choose a PDF file.")
-        with tempfile.TemporaryDirectory(prefix="reference-", dir=self.reference_cache) as work:
-            incoming = Path(work) / "document.pdf"
-            incoming.write_bytes(data)
-            try:
-                pages = self.pdf_pages(incoming)
-            except RuntimeError:
-                raise RequestError(400, "Poppler could not read the PDF. Check that it opens without a password.") from None
-            with self.lock:
-                reference_id = secrets.token_hex(16)
-                folder = self.reference_cache / reference_id
-                folder.mkdir()
-                os.replace(incoming, folder / incoming.name)
-                self.references[reference_id] = Preview(folder, pages)
-                self.prune_previews(self.references)
-        return {"referenceId": reference_id, "pages": pages}
+    def compiled_source_for(self, data):
+        with self.lock:
+            with contextlib.suppress(OSError, UnicodeError):
+                raw, revision, _ = self.observe()
+                if revision == self.pdf_version and self.build_id:
+                    output = self.previews[self.build_id].folder / "document.pdf"
+                    if output.stat().st_size == len(data) and output.read_bytes() == data:
+                        return raw.decode("utf-8"), self.source.name, self.project
+        return "", None, None
+
+    def open_pdf(self, data, name, initial=False, match_source=True):
+        if not PDF_AVAILABLE:
+            raise RequestError(501, "打开 PDF 需要安装 PyMuPDF。")
+        if not valid_filename(name, ".pdf"):
+            raise RequestError(400, "请选择文件名有效的 PDF。")
+        source = self.compiled_source_for(data) if match_source else ()
+        with self.pdf_lock:
+            session = PdfSession(data, name, *source)
+            session_id = secrets.token_hex(16)
+            self.pdf_sessions[session_id] = session
+            if initial:
+                self.initial_pdf_id = session_id
+            while len(self.pdf_sessions) > PDF_SESSIONS_KEPT:
+                oldest = next(key for key in self.pdf_sessions if key != self.initial_pdf_id)
+                self.pdf_sessions.pop(oldest)
+            return {"id": session_id, **session.info()}
+
+    @contextlib.contextmanager
+    def pdf_session(self, session_id):
+        # MuPDF operations share a lock even when requests address different files.
+        with self.pdf_lock:
+            session = self.pdf_sessions.get(session_id)
+            if session is None:
+                raise RequestError(404, "这个 PDF 编辑会话已结束，请重新打开文件。")
+            self.pdf_sessions.move_to_end(session_id)
+            yield session
 
     def run(self):
         while not self.stop.is_set():
@@ -240,17 +352,16 @@ class Editor:
                         self.state, self.error = "error", str(exc)
             self.wakeup.wait(POLL_SECONDS)
 
-    def prune_previews(self, versions):
-        for preview_id in list(versions)[:-PREVIEWS_KEPT]:
-            record = versions[preview_id]
+    def prune_previews(self):
+        for preview_id in list(self.previews)[:-PREVIEWS_KEPT]:
+            record = self.previews[preview_id]
             if record.readers == 0:
-                versions.pop(preview_id)
+                self.previews.pop(preview_id)
                 shutil.rmtree(record.folder, ignore_errors=True)
 
-    def preview(self, preview_id, page=None, reference=False):
+    def preview(self, preview_id, page=None):
         with self.lock:
-            versions = self.references if reference else self.previews
-            record = versions.get(preview_id if reference else (preview_id or self.build_id))
+            record = self.previews.get(preview_id or self.build_id)
             if record is None:
                 raise RequestError(404, "That PDF preview is no longer available.")
             if page is not None and not 1 <= page <= record.pages:
@@ -273,20 +384,22 @@ class Editor:
         finally:
             with self.lock:
                 record.readers -= 1
-                self.prune_previews(versions)
+                self.prune_previews()
 
 
 class Handler(BaseHTTPRequestHandler):
     def log_message(self, *args):
         pass
 
-    def reply(self, status, body, media):
+    def reply(self, status, body, media, disposition=None):
         self.send_response(status)
         self.send_header("Content-Type", media)
         self.send_header("Content-Length", str(len(body)))
         self.send_header("Cache-Control", "no-store")
         self.send_header("X-Content-Type-Options", "nosniff")
         self.send_header("Referrer-Policy", "no-referrer")
+        if disposition is not None:
+            self.send_header("Content-Disposition", disposition)
         self.end_headers()
         self.wfile.write(body)
 
@@ -313,15 +426,76 @@ class Handler(BaseHTTPRequestHandler):
             raise RequestError(400, "Incomplete request body.")
         return data
 
-    def read_post(self):
-        data = self.read_body("application/json", MAX_REQUEST)
+    def read_json(self, maximum=MAX_REQUEST):
+        data = self.read_body("application/json", maximum)
         try:
             obj = json.loads(data)
         except ValueError:
             raise RequestError(400, "Invalid JSON.") from None
-        if not isinstance(obj, dict) or not isinstance(obj.get("version"), str):
+        if not isinstance(obj, dict):
+            raise RequestError(400, "Expected a JSON object.")
+        return obj
+
+    def read_post(self, maximum=MAX_REQUEST):
+        obj = self.read_json(maximum)
+        if not isinstance(obj.get("version"), str):
             raise RequestError(400, "A source version is required.")
         return obj
+
+    def pdf_request(self, editor, host, route, query, post):
+        session_id, action = route.groups()
+        if (post and action not in {"edit", "source"}) or (not post and action == "edit"):
+            raise RequestError(405, "This method is not available for that PDF operation.")
+        if post:
+            self.require_token(host, editor.token)
+            if action == "source":
+                data = self.read_json()
+                if not isinstance(data.get("text"), str) or not isinstance(data.get("pdfVersion"), str):
+                    raise RequestError(400, "LaTeX source and an output revision are required.")
+                with editor.pdf_session(session_id) as session:
+                    if data.get("document") is not None and data.get("version") is None:
+                        source = session.attach_source(data)
+                    elif isinstance(data.get("version"), str):
+                        source = session.compile(data, editor.cache, editor.tools["tectonic"])
+                    else:
+                        raise RequestError(400, "A source version is required.")
+                    result = {"source": source, "pdf": {"id": session_id, **session.info()}}
+                return self.json(200, result)
+            data = self.read_post(MAX_PDF_EDIT_REQUEST)
+            if (type(data.get("page")) is not int or not isinstance(data.get("item"), str)
+                    or not isinstance(data.get("text"), str)):
+                raise RequestError(400, "Choose a page and text to edit.")
+            with editor.pdf_session(session_id) as session:
+                result = session.pdf.edit(data["page"], data["item"], data["text"], data["version"])
+                session.fine_edited |= result["version"] != data["version"]
+                result = session.info()
+            return self.json(200, {"id": session_id, **result})
+
+        revision = query.get("v", [""])[0]
+        with editor.pdf_session(session_id) as session:
+            if action is None:
+                result = session.info()
+            elif action == "source":
+                result = session.source_info()
+            elif action == "download":
+                result = session.pdf.download(revision)
+                name = session.info()["name"][:-4] + "_编辑版.pdf"
+            else:
+                try:
+                    page = int(query.get("n", ["1"])[0])
+                except ValueError:
+                    raise RequestError(400, "Invalid page number.") from None
+                result = (session.pdf.page(page, revision) if action == "page"
+                          else session.pdf.image(page, revision))
+
+        if action == "image":
+            return self.reply(200, result, "image/png")
+        if action == "download":
+            disposition = f"attachment; filename=edited.pdf; filename*=UTF-8''{quote(name, safe='')}"
+            return self.reply(200, result, "application/pdf", disposition)
+        if action in {"page", "source"}:
+            return self.json(200, result)
+        return self.json(200, {"id": session_id, **result})
 
     def process(self, post):
         port = self.server.server_port
@@ -332,13 +506,21 @@ class Handler(BaseHTTPRequestHandler):
         if path.scheme or path.netloc:
             raise RequestError(400, "Invalid path.")
         editor = self.server.editor
+        pdf_route = PDF_SESSION_PATH.fullmatch(path.path)
+        if pdf_route is not None:
+            return self.pdf_request(editor, host, pdf_route, parse_qs(path.query), post)
         if post:
-            if path.path not in {"/api/source", "/api/compile", "/api/reference"}:
+            if path.path not in {"/api/source", "/api/compile", "/api/pdf/open"}:
                 raise RequestError(404, "Not found.")
             self.require_token(host, editor.token)
-            if path.path == "/api/reference":
-                data = self.read_body("application/pdf", MAX_REFERENCE)
-                return self.json(200, editor.add_reference(data))
+            if path.path == "/api/pdf/open":
+                data = self.read_body("application/pdf", MAX_PDF_BYTES)
+                try:
+                    name = unquote(self.headers.get("X-PDF-Filename", "document.pdf"), errors="strict")
+                except UnicodeDecodeError:
+                    raise RequestError(400, "Invalid PDF filename.") from None
+                match_source = self.headers.get("X-PDF-With-Tex") != "1"
+                return self.json(200, editor.open_pdf(data, name, match_source=match_source))
             obj = self.read_post()
             if path.path == "/api/compile":
                 return self.json(200, editor.request_build(obj["version"], obj.get("force") is True))
@@ -358,23 +540,22 @@ class Handler(BaseHTTPRequestHandler):
             return self.json(200, dict(text=raw.decode("utf-8"), version=digest, projectId=editor.project_id))
         if path.path == "/api/status":
             return self.json(200, editor.status())
-        if path.path in {"/api/page", "/preview.pdf", "/api/reference/page", "/reference.pdf"}:
+        if path.path in {"/api/page", "/preview.pdf"}:
             query = parse_qs(path.query)
             page = None
-            if path.path.endswith("/page"):
+            if path.path == "/api/page":
                 try:
                     page = int(query.get("n", ["1"])[0])
                 except ValueError:
                     raise RequestError(400, "Invalid page number.") from None
-            reference = path.path in {"/api/reference/page", "/reference.pdf"}
-            body, media = editor.preview(query.get("v", [""])[0], page, reference)
+            body, media = editor.preview(query.get("v", [""])[0], page)
             return self.reply(200, body, media)
         raise RequestError(404, "Not found.")
 
     def dispatch(self, post=False):
         try:
             self.process(post)
-        except RequestError as exc:
+        except (RequestError, PdfError) as exc:
             self.json(exc.status, {"error": str(exc)})
         except (BrokenPipeError, ConnectionResetError, TimeoutError):
             pass
@@ -393,6 +574,7 @@ def main():
     parser.add_argument("--project", type=Path, default=Path.cwd(), help="folder containing the main TeX file")
     parser.add_argument("--main", default="main.tex", help="name of the main .tex file")
     parser.add_argument("--port", type=int, default=18764, help="loopback port, or 0 for an available port")
+    parser.add_argument("--pdf", type=Path, help="select this PDF on the home page at startup")
     parser.add_argument("--open", action="store_true", help="open the address in the default browser")
     args = parser.parse_args()
     if Path(args.main).name != args.main or not args.main.endswith(".tex"):
@@ -412,6 +594,17 @@ def main():
         parser.error(f"Could not listen on localhost: {exc}")
     with server, tempfile.TemporaryDirectory(prefix="codex-latex-editor-") as cache:
         editor = Editor(source, Path(cache), tools)
+        if args.pdf is not None:
+            try:
+                if not args.pdf.is_file():
+                    raise RequestError(400, "Expected an existing PDF file.")
+                with args.pdf.open("rb") as stream:
+                    original_pdf = stream.read(MAX_PDF_BYTES + 1)
+                if len(original_pdf) > MAX_PDF_BYTES:
+                    raise RequestError(413, "PDF exceeds 32 MiB.")
+                editor.open_pdf(original_pdf, args.pdf.name, initial=True)
+            except (OSError, RequestError, PdfError) as exc:
+                parser.error(f"Could not open the PDF: {exc}")
         server.editor = editor
         worker = threading.Thread(target=editor.run, daemon=True)
         worker.start()

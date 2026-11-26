@@ -32,7 +32,7 @@
       color: var(--ink);
     }
 
-    header, footer, .toolbar, .modes, #searchbar, #pager, #referencePager, .size {
+    header, footer, .toolbar, .modes, #searchbar, #pager, .size {
       display: flex;
       gap: 6px;
       align-items: center;
@@ -47,6 +47,7 @@
     }
 
     .heading { min-width: 0; }
+    .header-actions { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; justify-content: flex-end; }
     h1 { margin: 0; font-size: 16px; line-height: 1.25; }
     #document { display: block; overflow: hidden; text-overflow: ellipsis; font-size: 11px; white-space: nowrap; color: var(--secondary); }
     button, select, input, .link { font: inherit; color: inherit; }
@@ -67,6 +68,9 @@
     :focus-visible { outline: 2px solid #3b775b; outline-offset: 1px; }
     [aria-pressed=true] { color: var(--accent); background: var(--wash); }
     .modes { flex: none; gap: 1px; padding: 1px; border: 1px solid var(--line); border-radius: 6px; }
+    #editPdf, #returnToTex { border-color: var(--line); }
+    #editPdfStatus { margin: 0; padding: 4px 12px; font-size: 12px; color: var(--secondary); }
+    #editPdfStatus[data-kind=error] { color: #923d26; }
 
     .primary {
       color: white;
@@ -87,8 +91,7 @@
     main[data-layout=source] #previewPanel, main[data-layout=preview] #sourcePanel { display: none; }
     main[data-layout=preview] #previewPanel { border-left: none; }
 
-    .panel, .preview-body { min-width: 0; min-height: 0; display: flex; flex-direction: column; }
-    .preview-body { flex: 1; }
+    .panel { min-width: 0; min-height: 0; display: flex; flex-direction: column; }
     #previewPanel { border-left: 1px solid var(--line); }
     .toolbar, #searchbar { flex: none; flex-wrap: wrap; padding: 5px 8px; min-height: 39px; background: #fafbf7; border-bottom: 1px solid var(--line); }
     .spacer { flex: 1 1 0; min-width: 0; }
@@ -127,7 +130,7 @@
 
     textarea:focus-visible { outline: 2px solid #3b775b; outline-offset: -2px; }
     textarea::selection { background: #cee4d7; }
-    #editor[wrap=soft] { white-space: pre-wrap; overflow-wrap: anywhere; }
+    #editor[wrap=soft], #pdfSourceEditor { white-space: pre-wrap; overflow-wrap: anywhere; }
     #editor[wrap=off] { white-space: pre; overflow-x: auto; }
 
     footer {
@@ -145,12 +148,12 @@
     .size { gap: 1px; border: 1px solid var(--line); border-radius: 5px; background: var(--paper); }
     .size button { padding: 0 5px; min-height: 22px; }
     #position { flex: 1; min-width: 0; }
-    #save[data-kind=error], #build[data-kind=error], #imageError, #referenceError { color: #923d26; }
+    #save[data-kind=error], #build[data-kind=error], #pdfSourceStatus[data-kind=error], #imageError { color: #923d26; }
     #build[data-kind=pending] { color: #6b4b1c; }
     #build[data-kind=ready] { color: var(--accent); }
     #save, #build { font-weight: 600; }
 
-    #canvas, #referenceCanvas {
+    #canvas, #pdfCanvas {
       flex: 1;
       min-height: 0;
       overflow: auto;
@@ -160,7 +163,7 @@
       scrollbar-gutter: stable;
     }
 
-    #sheet, #referenceSheet {
+    #sheet {
       max-width: 100%;
       height: auto;
       background: white;
@@ -168,9 +171,10 @@
       box-shadow: 0 2px 10px #14271e27;
     }
 
-    #canvas[data-zoom=actual] #sheet { max-width: none; }
+    #canvas[data-zoom=actual] #sheet, #pdfCanvas[data-zoom=actual] #pdfScene { max-width: none; }
+    #canvas[data-zoom=actual], #pdfCanvas[data-zoom=actual] { text-align: left; }
     .notice { margin: 0; padding: 8px 10px; font-size: 12px; background: #f3f6f0; }
-    #message, #referenceStatus { color: var(--secondary); }
+    #message { color: var(--secondary); }
     #sourceConflict, #errors { background: #fff4de; color: #684c24; font-size: 12px; border-bottom: 1px solid #e9c88d; }
     #sourceConflict { padding: 8px 10px; }
     #sourceConflict button { border-color: #ba9d65; margin: 4px 4px 0 0; }
@@ -178,31 +182,80 @@
     #errors summary { cursor: pointer; }
     #log { overflow-wrap: anywhere; white-space: pre-wrap; margin: 6px 0 0; font-size: 11px; }
 
-    #referenceName { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-    #referencePane { background: var(--desk); }
-    #referencePage { min-width: 35px; text-align: center; font-size: 12px; }
+    #pdfWorkspace[data-editing] { grid-template-columns: minmax(0, 1fr) minmax(200px, min(29vw, 320px)); }
+    #pdfSourceName { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    #pdfSourceStatus { max-height: 24dvh; overflow: auto; overflow-wrap: anywhere; white-space: pre-wrap; }
+    #pdfWorkspace:not([data-editing]) #pdfView { border-left: 1px solid var(--line); }
+    #pdfScene {
+      display: inline-block;
+      position: relative;
+      max-width: 100%;
+      background: #fff;
+      vertical-align: top;
+      box-shadow: 0 2px 10px #14271e27;
+    }
+    #pdfScene img { display: block; width: 100%; height: auto; }
+    #pdfHitLayer { position: absolute; inset: 0; }
+    .pdf-hit {
+      position: absolute;
+      min-height: 5px;
+      padding: 0;
+      border: 1px solid transparent;
+      border-radius: 2px;
+      text-align: left;
+    }
+    .pdf-hit:hover, .pdf-hit[aria-pressed=true] {
+      border-color: #347455;
+      background: #4fa87628;
+    }
+    #pdfPageNumber { width: 52px; text-align: center; }
+    #pdfSidebar { border-left: 1px solid var(--line); overflow: auto; padding: 14px; gap: 12px; }
+    #pdfSidebar h2 { margin: 0; font-size: 14px; }
+    #pdfSidebar p { margin: 0; color: var(--secondary); font-size: 12px; }
+    #pdfSidebar .pdf-control { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+    #pdfSidebar label { font-size: 12px; font-weight: 600; }
+    #pdfTextItems { width: 100%; }
+    #pdfTextForm { display: flex; flex-direction: column; gap: 8px; }
+    #pdfTextInput {
+      width: 100%;
+      padding: 6px 8px;
+      border: 1px solid var(--line);
+      border-radius: 4px;
+      background: #fff;
+    }
+    #pdfTextForm .actions { display: flex; align-items: center; gap: 5px; flex-wrap: wrap; }
+    #pdfTextForm #pdfEditError { color: #923d26; }
 
     @media (max-width: 650px) {
       header { padding: 6px 7px; }
       button, .link { padding-inline: 5px; }
       .toolbar { padding: 4px 5px; gap: 3px; }
-      #canvas, #referenceCanvas { padding: 7px; }
+      #canvas, #pdfCanvas { padding: 7px; }
       textarea { padding: 8px; }
+      #pdfWorkspace[data-editing] { grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(0, 1fr) auto; }
+      #pdfSidebar { max-height: 34dvh; border-left: 0; border-top: 1px solid var(--line); gap: 7px; padding: 8px; }
     }
   </style>
 </head>
 <body>
   <header>
     <div class="heading">
-      <h1>LaTeX 编辑器</h1>
+      <h1 id="workspaceTitle">LaTeX 编辑器</h1>
       <span id="document" hidden></span>
     </div>
-    <div class="modes" role="group" aria-label="编辑器布局">
-      <button data-layout="source" aria-pressed="false">源码</button>
-      <button data-layout="both" aria-pressed="true">双栏</button>
-      <button data-layout="preview" aria-pressed="false">PDF</button>
+    <div class="header-actions">
+      <input id="editablePdfFile" type="file" accept=".pdf,.tex,application/pdf,text/x-tex" aria-label="选择 PDF，可同时选择 LaTeX 源文件" multiple hidden>
+      <button id="editPdf" title="可同时选择对应的 .tex 源文件" hidden>打开新的 PDF 文件</button>
+      <button id="enterPdfEditing" class="primary" hidden>PDF 文字精修</button>
+      <button id="returnToTex" hidden>返回 LaTeX</button>
+      <div id="texLayoutActions" class="modes" role="group" aria-label="编辑器布局">
+        <button data-layout="source" aria-pressed="false">源码</button>
+        <button data-layout="both" aria-pressed="true">双栏</button>
+        <button data-layout="preview" aria-pressed="false">预览</button>
+      </div>
     </div>
   </header>
+  <p id="editPdfStatus" role="status" hidden></p>
 
   <div id="sourceConflict" role="alert" hidden>
     磁盘上的源码也有修改。你的编辑已保留为草稿。
@@ -212,7 +265,7 @@
     </div>
   </div>
 
-  <main data-layout="both">
+  <main id="latexWorkspace" data-layout="both">
     <section class="panel" id="sourcePanel" aria-label="LaTeX 源码">
       <div class="toolbar">
         <select id="sections" aria-label="选择要编辑的章节" disabled>
@@ -242,62 +295,80 @@
 
     <section class="panel" id="previewPanel" aria-label="PDF 预览">
       <div class="toolbar">
-        <div class="modes" role="group" aria-label="预览模式">
-          <button data-preview="live" aria-pressed="true" aria-controls="livePane">实时编译</button>
-          <button data-preview="reference" aria-pressed="false" aria-controls="referencePane">参考 PDF</button>
+        <div id="pager" hidden>
+          <button id="prevPage" aria-label="上一页">‹</button>
+          <input id="page" type="number" min="1" value="1" aria-label="页码">
+          <span id="total"></span>
+          <button id="nextPage" aria-label="下一页">›</button>
         </div>
         <span class="spacer"></span>
-        <input id="referenceFile" type="file" accept=".pdf,application/pdf" aria-label="选择参考 PDF" hidden>
-        <button id="chooseReference">载入参考 PDF</button>
+        <button id="zoom" aria-pressed="false" title="切换预览宽度" hidden>原尺寸</button>
+        <a id="pdfDownload" class="link" download hidden>下载 PDF</a>
       </div>
+      <details id="errors" hidden>
+        <summary>查看编译错误</summary>
+        <pre id="log"></pre>
+      </details>
+      <div id="canvas" data-zoom="fit">
+        <p id="message" class="notice">正在等待首次编译…</p>
+        <img id="sheet" alt="编译后的 PDF 页面" hidden>
+        <p id="imageError" role="alert" hidden>预览图载入失败。 <button id="retryPage">重新载入</button></p>
+      </div>
+      <footer>
+        <span id="caption"></span>
+        <span id="build" role="status">正在连接…</span>
+      </footer>
+    </section>
+  </main>
 
-      <div class="preview-body" id="livePane">
-        <div class="toolbar">
-          <div id="pager" hidden>
-            <button id="prevPage" aria-label="上一页">‹</button>
-            <input id="page" type="number" min="1" value="1" aria-label="页码">
-            <span id="total"></span>
-            <button id="nextPage" aria-label="下一页">›</button>
-          </div>
-          <span class="spacer"></span>
-          <button id="zoom" aria-pressed="false" title="切换预览宽度" hidden>原尺寸</button>
-          <a id="pdfLink" class="link" target="_blank" rel="noopener" hidden>打开 PDF</a>
-          <a id="pdfDownload" class="link" download hidden>下载 PDF</a>
-        </div>
-        <details id="errors" hidden>
-          <summary>查看编译错误</summary>
-          <pre id="log"></pre>
-        </details>
-        <div id="canvas" data-zoom="fit">
-          <p id="message" class="notice">正在等待首次编译…</p>
-          <img id="sheet" alt="编译后的 PDF 页面" hidden>
-          <p id="imageError" role="alert" hidden>预览图载入失败。 <button id="retryPage">重新载入</button></p>
-        </div>
-        <footer>
-          <span id="caption"></span>
-          <span id="build" role="status">正在连接…</span>
-        </footer>
+  <main id="pdfWorkspace" aria-label="PDF 预览" hidden>
+    <section class="panel" id="pdfSourcePanel" aria-label="PDF 的 LaTeX 源码">
+      <div class="toolbar" aria-label="PDF 源码操作">
+        <span id="pdfSourceName">LaTeX 源码</span>
+        <button id="pdfSourceRetry" type="button" hidden>重新读取源码</button>
+        <button id="pdfSourceCompile" class="primary" type="button" title="⌘S / Ctrl+S" disabled>保存并编译 LaTeX</button>
       </div>
-
-      <div class="preview-body" id="referencePane" hidden>
-        <p class="notice">参考文件仅供对照。继续编辑会返回实时编译预览。</p>
-        <div class="toolbar" id="referenceActions" hidden>
-          <span id="referenceName"></span>
-          <span class="spacer"></span>
-          <a id="referenceLink" class="link" target="_blank" rel="noopener">打开参考文件</a>
-        </div>
-        <div class="toolbar" id="referencePager" aria-label="参考 PDF 页码" hidden>
-          <button id="previousReferencePage" aria-label="参考 PDF 上一页">‹</button>
-          <span id="referencePage" role="status"></span>
-          <button id="nextReferencePage" aria-label="参考 PDF 下一页">›</button>
-        </div>
-        <div id="referenceCanvas">
-          <p id="referenceStatus" class="notice" role="status">选择要对照的本地 PDF。</p>
-          <p id="referenceError" class="notice" role="alert" hidden></p>
-          <button id="retryReferencePage" hidden>重新载入参考页</button>
-          <img id="referenceSheet" alt="参考 PDF 页面" hidden>
-        </div>
+      <textarea id="pdfSourceEditor" wrap="soft" spellcheck="false" autocapitalize="off" autocomplete="off" aria-label="可编辑的 PDF LaTeX 源码" disabled></textarea>
+      <footer><span id="pdfSourceStatus" role="status">正在读取源码…</span></footer>
+    </section>
+    <section class="panel" id="pdfView" aria-label="PDF 页面">
+      <div class="toolbar" aria-label="PDF 页面操作">
+        <button type="button" id="pdfPrevious" aria-label="编辑文档上一页">‹</button>
+        <input id="pdfPageNumber" type="number" min="1" value="1" aria-label="编辑文档页码">
+        <span id="pdfPageCount"></span>
+        <button type="button" id="pdfNext" aria-label="编辑文档下一页">›</button>
+        <span class="spacer"></span>
+        <button type="button" id="pdfZoom" aria-pressed="false" title="切换预览宽度">原尺寸</button>
+        <button type="button" id="editedPdfDownload" class="primary" hidden>下载 PDF</button>
       </div>
+      <div id="pdfCanvas" data-zoom="fit">
+        <div id="pdfScene" hidden>
+          <img id="activePdfImage" alt="当前 PDF 页面">
+          <div id="pdfHitLayer" hidden></div>
+        </div>
+        <button id="pdfRetryPage" hidden>重新载入当前页</button>
+      </div>
+    </section>
+    <section class="panel" id="pdfSidebar" aria-label="编辑页面文字" hidden>
+      <h2>编辑页面文字</h2>
+      <div class="pdf-control">
+        <label for="pdfTextItems">选取文字</label>
+        <select id="pdfTextItems" disabled>
+          <option value="">点击页面文字，或从此处选择</option>
+        </select>
+      </div>
+      <form id="pdfTextForm" hidden>
+        <div class="pdf-control">
+          <label for="pdfTextInput">替换文字</label>
+          <input id="pdfTextInput" type="text" autocomplete="off" spellcheck="false">
+        </div>
+        <div class="actions">
+          <button class="primary" id="pdfApply" type="submit">应用修改</button>
+          <button id="pdfCancel" type="button">取消</button>
+        </div>
+        <p id="pdfEditError" role="alert" hidden></p>
+      </form>
+      <p>修改在当前会话中生效，完成后下载一份 PDF。</p>
     </section>
   </main>
 
@@ -306,6 +377,7 @@
 
     const byId = id => document.getElementById(id);
     const editor = byId('editor');
+    const pdfSourceEditor = byId('pdfSourceEditor');
     const sections = byId('sections');
     const token = document.querySelector('meta[name="editor-token"]').content;
     const fontSizeKey = 'codex-latex-editor.font-size';
@@ -344,9 +416,20 @@
     let shown = null;
     let pendingImage = null;
     let failedImage = null;
-    let reference = null;
-    let referenceUpload;
-    let referenceImage;
+    let pdfSessionKey = '';
+    let activePdf = null;
+    let pdfEditing = false;
+    let pdfLatexSourceAvailable = false;
+    let pdfSource = null;
+    let pdfSourceDraftVersion = '';
+    let pdfSourceLoading = false;
+    let activePdfPage = 1;
+    let pdfExportedVersion = '';
+    let pdfPageRequest = null;
+    let pdfImageUrl = '';
+    let pdfTextItems = [];
+    let selectedPdfText = null;
+    let pdfMutating = false;
 
     function setStatus(id, text, kind = '') {
       const element = byId(id);
@@ -357,6 +440,7 @@
     function updateFontSize(size) {
       fontSize = Math.min(24, Math.max(10, size));
       editor.style.setProperty('--source-size', fontSize + 'px');
+      pdfSourceEditor.style.setProperty('--source-size', fontSize + 'px');
       byId('fontSize').textContent = fontSize + ' px';
       byId('fontSmaller').disabled = fontSize === 10;
       byId('fontLarger').disabled = fontSize === 24;
@@ -373,7 +457,7 @@
     byId('fontSize').onclick = () => updateFontSize(defaultFontSize);
 
     function setLayout(layout) {
-      document.querySelector('main').dataset.layout = layout;
+      byId('latexWorkspace').dataset.layout = layout;
       for (const button of document.querySelectorAll('button[data-layout]')) {
         button.setAttribute('aria-pressed', String(button.dataset.layout === layout));
       }
@@ -547,106 +631,525 @@
       if (event.key === 'Escape') toggleSearch(false);
     };
 
-    function setPreviewMode(mode) {
-      byId('livePane').hidden = mode !== 'live';
-      byId('referencePane').hidden = mode !== 'reference';
-      for (const button of document.querySelectorAll('button[data-preview]')) {
-        button.setAttribute('aria-pressed', String(button.dataset.preview === mode));
+    function updateWorkspaceHeader() {
+      const formattedName = activePdf?.name || documentName;
+      const name = byId('document');
+      name.textContent = name.title = formattedName || '';
+      name.hidden = !formattedName;
+      byId('workspaceTitle').textContent = pdfEditing ? 'PDF 文字精修' : 'LaTeX 编辑器';
+    }
+
+    function storePdfSession() {
+      if (!pdfSessionKey) return;
+      try {
+        const session = activePdf ? { selected: activePdf.id, page: activePdfPage, exported: pdfExportedVersion } : null;
+        sessionStorage.setItem(pdfSessionKey, JSON.stringify(session));
+      } catch {}
+    }
+
+    function showWorkspace() {
+      const hasPdf = Boolean(activePdf);
+      const workspace = byId('pdfWorkspace');
+      byId('latexWorkspace').hidden = byId('texLayoutActions').hidden = hasPdf;
+      byId('sourceConflict').hidden = hasPdf || !conflict;
+      workspace.hidden = !hasPdf;
+      workspace.toggleAttribute('data-editing', pdfEditing);
+      workspace.setAttribute('aria-label', pdfEditing ? 'PDF 文字精修' : 'LaTeX 源码与 PDF 预览');
+      byId('pdfSourcePanel').hidden = pdfEditing;
+      byId('pdfSidebar').hidden = byId('pdfHitLayer').hidden = byId('returnToTex').hidden = !pdfEditing;
+      byId('enterPdfEditing').hidden = !hasPdf || pdfEditing;
+      updateWorkspaceHeader();
+      storePdfSession();
+    }
+
+    function pdfUrlFor(action = '', options = {}, current = activePdf) {
+      const base = '/api/pdf/' + encodeURIComponent(current.id);
+      return action ? base + '/' + action + '?' + new URLSearchParams({ v: current.version, ...options }) : base;
+    }
+
+    async function pdfRequest(path, options = {}) {
+      const response = await fetch(path, {
+        cache: 'no-store', signal: AbortSignal.timeout(30000), ...options,
+      });
+      if (response.ok) return response;
+      const data = await response.json().catch(() => ({}));
+      const error = new Error(response.status === 403 ? '请刷新编辑器后重试。' :
+        data.error || 'PDF 操作失败，请重试。');
+      error.status = response.status;
+      throw error;
+    }
+
+    function pdfNotice(text = '', error = false) {
+      setStatus('editPdfStatus', text, error ? 'error' : '');
+      byId('editPdfStatus').hidden = !text;
+    }
+
+    function hasPdfInput() {
+      return selectedPdfText && byId('pdfTextInput').value !== selectedPdfText.text;
+    }
+
+    function hasPdfSourceInput() {
+      return pdfSource && pdfSourceEditor.value !== pdfSource.text;
+    }
+
+    function pdfSourceDraftKey() {
+      return pdfSessionKey + ':source:' + activePdf.id;
+    }
+
+    function storePdfSourceDraft() {
+      if (!activePdf || !pdfSource || !pdfSessionKey) return;
+      try {
+        if (hasPdfSourceInput()) {
+          sessionStorage.setItem(pdfSourceDraftKey(), JSON.stringify({
+            text: pdfSourceEditor.value, version: pdfSourceDraftVersion,
+          }));
+        } else {
+          sessionStorage.removeItem(pdfSourceDraftKey());
+        }
+      } catch {}
+    }
+
+    function usePdfSource(data, draft) {
+      pdfSource = data;
+      pdfSourceEditor.value = draft?.text ?? data.text;
+      pdfSourceDraftVersion = hasPdfSourceInput() ? draft?.version ?? data.version : data.version;
+      const stale = pdfSourceDraftVersion !== data.version;
+      const label = byId('pdfSourceName');
+      label.textContent = label.title = data.document || 'LaTeX 源码';
+      byId('pdfSourceRetry').hidden = !stale;
+      const restingStatus = data.document ? '源码已载入' : '尚未附加 LaTeX 源码';
+      setStatus('pdfSourceStatus', stale ? '磁盘版本有更新，草稿已保留。' :
+        hasPdfSourceInput() ? '有未编译修改' : restingStatus, stale ? 'error' : '');
+    }
+
+    async function loadPdfSource(restoreDraft = true) {
+      const opened = activePdf;
+      if (!opened || !pdfLatexSourceAvailable) return;
+      pdfSourceLoading = true;
+      byId('pdfSourceRetry').hidden = true;
+      setStatus('pdfSourceStatus', '正在读取源码…');
+      updatePdfButtons();
+      try {
+        const response = await pdfRequest(pdfUrlFor('', {}, opened) + '/source');
+        const data = await response.json();
+        if (activePdf?.id !== opened.id) return;
+        let draft;
+        if (restoreDraft) {
+          try {
+            const candidate = JSON.parse(sessionStorage.getItem(pdfSourceDraftKey()));
+            if (typeof candidate?.text === 'string' && typeof candidate.version === 'string') draft = candidate;
+          } catch {}
+        }
+        usePdfSource(data, draft);
+        if (!restoreDraft) storePdfSourceDraft();
+      } catch (error) {
+        if (activePdf?.id !== opened.id) return;
+        setStatus('pdfSourceStatus', error.message, 'error');
+        byId('pdfSourceRetry').hidden = false;
+      } finally {
+        if (activePdf?.id === opened.id) {
+          pdfSourceLoading = false;
+          updatePdfButtons();
+        }
       }
     }
 
-    for (const button of document.querySelectorAll('button[data-preview]')) {
-      button.onclick = () => setPreviewMode(button.dataset.preview);
+    function hasPdfChanges() {
+      return hasPdfInput() || hasPdfSourceInput() || (activePdf && pdfExportedVersion !== activePdf.version);
     }
 
-    function showReferenceError(message) {
-      byId('referenceStatus').hidden = true;
-      byId('referenceError').textContent = message;
-      byId('referenceError').hidden = false;
+    function discardPdfInput() {
+      return !hasPdfInput() || confirm('放弃这段尚未应用的修改？');
     }
 
-    function renderReferencePage(page) {
-      if (!reference || page < 1 || page > reference.pages) return;
-      reference.page = page;
-      byId('referencePage').textContent = page + ' / ' + reference.pages;
-      byId('previousReferencePage').disabled = page === 1;
-      byId('nextReferencePage').disabled = page === reference.pages;
-      byId('referenceError').hidden = true;
-      byId('retryReferencePage').hidden = true;
-      byId('referenceStatus').textContent = '正在载入参考页…';
-      byId('referenceStatus').hidden = false;
-
-      const image = new Image();
-      referenceImage = image;
-      image.id = 'referenceSheet';
-      image.alt = '参考 PDF 第 ' + page + ' 页';
-      image.onload = () => {
-        if (referenceImage !== image) return;
-        byId('referenceSheet').replaceWith(image);
-        byId('referenceStatus').hidden = true;
-        byId('referenceCanvas').scrollTop = 0;
-      };
-      image.onerror = () => {
-        if (referenceImage !== image) return;
-        showReferenceError('参考页载入失败。');
-        byId('retryReferencePage').hidden = false;
-      };
-      image.src = '/api/reference/page?' + new URLSearchParams({ n: String(page), v: reference.id });
+    function updatePdfButtons() {
+      const loading = pdfMutating || Boolean(pdfPageRequest);
+      byId('editPdf').disabled = byId('returnToTex').disabled = pdfMutating;
+      const fineButton = byId('enterPdfEditing');
+      fineButton.disabled = loading || activePdf?.editable === false;
+      fineButton.title = activePdf?.editable === false ? '当前 PDF 不支持文字精修' : '';
+      pdfSourceEditor.disabled = !pdfSource || pdfSourceLoading || pdfMutating;
+      byId('pdfSourceCompile').disabled = !pdfSource || !pdfSourceEditor.value.trim() || pdfSourceLoading || loading;
+      byId('pdfSourceRetry').disabled = pdfSourceLoading || loading;
+      byId('pdfPrevious').disabled = loading || activePdfPage <= 1;
+      byId('pdfNext').disabled = loading || activePdfPage >= (activePdf?.pages ?? 1);
+      byId('pdfPageNumber').disabled = loading;
+      byId('pdfTextItems').disabled = loading || !pdfTextItems.length;
+      byId('pdfTextInput').disabled = byId('pdfCancel').disabled = loading;
+      byId('pdfApply').disabled = loading || !hasPdfInput();
+      byId('pdfHitLayer').inert = loading || !pdfEditing;
+      byId('editedPdfDownload').hidden = !activePdf;
+      byId('editedPdfDownload').disabled = loading;
     }
 
-    byId('previousReferencePage').onclick = () => renderReferencePage(reference.page - 1);
-    byId('nextReferencePage').onclick = () => renderReferencePage(reference.page + 1);
-    byId('retryReferencePage').onclick = () => renderReferencePage(reference.page);
-    byId('chooseReference').onclick = () => byId('referenceFile').click();
-    byId('referenceFile').onchange = async () => {
-      const input = byId('referenceFile');
-      const file = input.files[0];
-      input.value = '';
-      if (!file) return;
+    function selectPdfText(item, focus = false) {
+      selectedPdfText = item;
+      const input = byId('pdfTextInput');
+      input.value = item?.text ?? '';
+      byId('pdfTextItems').value = item?.id ?? '';
+      byId('pdfTextForm').hidden = !item;
+      byId('pdfEditError').hidden = true;
+      for (const button of byId('pdfHitLayer').children) {
+        button.setAttribute('aria-pressed', String(button.dataset.item === item?.id));
+      }
+      if (item && focus) {
+        input.focus();
+        input.select();
+      }
+      updatePdfButtons();
+    }
 
-      referenceUpload?.abort();
-      referenceImage = null;
-      reference = null;
-      const upload = new AbortController();
-      referenceUpload = upload;
-      const timeout = setTimeout(() => upload.abort(), 35000);
-      setPreviewMode('reference');
-      byId('referenceError').hidden = true;
-      byId('retryReferencePage').hidden = true;
-      byId('referenceSheet').hidden = true;
-      byId('referenceActions').hidden = true;
-      byId('referencePager').hidden = true;
-      byId('referenceStatus').textContent = '正在载入参考 PDF…';
-      byId('referenceStatus').hidden = false;
+    function pickPdfText(item) {
+      if (item && item === selectedPdfText) byId('pdfTextInput').focus();
+      else if (discardPdfInput()) selectPdfText(item, Boolean(item));
+      else byId('pdfTextItems').value = selectedPdfText.id;
+    }
+
+    function renderPdfItems(pageData) {
+      pdfTextItems = pageData.items;
+      const options = pdfTextItems.map(item => new Option(item.text, item.id));
+      const placeholder = options.length ? '点击页面文字，或从此处选择' : '这一页没有可直接编辑的文字';
+      byId('pdfTextItems').replaceChildren(new Option(placeholder, ''), ...options);
+      byId('pdfHitLayer').replaceChildren(...pdfTextItems.map(item => {
+        const button = document.createElement('button');
+        button.className = 'pdf-hit';
+        button.type = 'button';
+        button.tabIndex = -1;
+        button.dataset.item = item.id;
+        button.setAttribute('aria-label', '编辑文字：' + item.text);
+        button.title = item.text;
+        button.style.left = item.x / pageData.width * 100 + '%';
+        button.style.top = item.y / pageData.height * 100 + '%';
+        button.style.width = item.w / pageData.width * 100 + '%';
+        button.style.height = item.h / pageData.height * 100 + '%';
+        button.onclick = () => pickPdfText(item);
+        return button;
+      }));
+      selectPdfText(null);
+    }
+
+    async function loadPdfPage(page, resetScroll = false, refresh = false, readyMessage = '') {
+      if (!activePdf) return;
+      pdfPageRequest?.abort();
+      const request = new AbortController();
+      const timeout = setTimeout(() => request.abort(), 30000);
+      pdfPageRequest = request;
+      const options = { signal: request.signal };
+      const scene = byId('pdfScene');
+      const canvas = byId('pdfCanvas');
+      const { scrollLeft, scrollTop } = canvas;
+      byId('pdfRetryPage').hidden = true;
+      scene.hidden = true;
+      renderPdfItems({ items: [] });
+      pdfNotice('正在读取 PDF 页面…');
+      let imageUrl = '';
       try {
-        if (file.size > 32 * 1024 * 1024) throw new Error('参考 PDF 的大小上限为 32 MiB。');
-        const response = await fetch('/api/reference', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/pdf', 'X-Editor-Token': token },
-          body: file,
-          signal: upload.signal,
-        });
-        if (!response.ok) {
-          const message = response.status === 400 ? '无法读取 PDF。请选择有效、未加密的 PDF。'
-            : response.status === 413 ? '参考 PDF 的大小上限为 32 MiB。'
-            : '参考 PDF 载入失败，请重试。';
-          throw new Error(message);
+        if (refresh) {
+          const current = await (await pdfRequest(pdfUrlFor(), options)).json();
+          if (pdfPageRequest !== request) return;
+          activePdf = current;
+          updateWorkspaceHeader();
         }
-        const data = await response.json();
-        if (referenceUpload !== upload) return;
-        reference = { id: data.referenceId, pages: data.pages, page: 1 };
-        byId('referenceName').textContent = file.name;
-        byId('referenceLink').href = '/reference.pdf?' + new URLSearchParams({ v: reference.id });
-        byId('referenceActions').hidden = false;
-        byId('referencePager').hidden = reference.pages === 1;
-        renderReferencePage(1);
+        activePdfPage = Math.max(1, Math.min(activePdf.pages, Math.round(Number(page)) || 1));
+        byId('pdfPageNumber').value = activePdfPage;
+        byId('pdfPageNumber').max = activePdf.pages;
+        byId('pdfPageCount').textContent = '/ ' + activePdf.pages;
+        storePdfSession();
+        const query = { n: String(activePdfPage) };
+        const [details, pixels] = await Promise.all([
+          pdfRequest(pdfUrlFor('page', query), options).then(response => response.json()),
+          pdfRequest(pdfUrlFor('image', query), options).then(response => response.blob()),
+        ]);
+        const image = new Image();
+        image.id = 'activePdfImage';
+        image.alt = '当前 PDF 第 ' + activePdfPage + ' 页';
+        imageUrl = URL.createObjectURL(pixels);
+        image.src = imageUrl;
+        await image.decode();
+        if (pdfPageRequest !== request) return;
+        byId('activePdfImage').replaceWith(image);
+        if (pdfImageUrl) URL.revokeObjectURL(pdfImageUrl);
+        pdfImageUrl = imageUrl;
+        imageUrl = '';
+        scene.style.width = Math.round(details.width * 96 / 72) + 'px';
+        renderPdfItems(details);
+        scene.hidden = false;
+        canvas.scrollTop = resetScroll ? 0 : scrollTop;
+        canvas.scrollLeft = resetScroll ? 0 : scrollLeft;
+        pdfNotice(readyMessage);
       } catch (error) {
-        if (referenceUpload !== upload) return;
-        showReferenceError(error.name === 'AbortError' ? '载入参考 PDF 超时，请重试。' : error.message);
+        if (pdfPageRequest !== request) return;
+        pdfNotice(request.signal.aborted ? '读取 PDF 页面超时，请重试。' : error.message, true);
+        byId('pdfRetryPage').hidden = false;
       } finally {
         clearTimeout(timeout);
+        if (imageUrl) URL.revokeObjectURL(imageUrl);
+        if (pdfPageRequest === request) {
+          pdfPageRequest = null;
+          updatePdfButtons();
+        }
+      }
+    }
+
+    function openPdfWorkspace(data, page = 1, exportedVersion = data.version) {
+      activePdf = data;
+      pdfEditing = false;
+      pdfSource = null;
+      pdfSourceEditor.value = '';
+      byId('pdfSourceName').textContent = byId('pdfSourceName').title = 'LaTeX 源码';
+      byId('pdfSourceRetry').hidden = true;
+      setStatus('pdfSourceStatus', '尚未附加 LaTeX 源码');
+      activePdfPage = page;
+      pdfExportedVersion = exportedVersion;
+      showWorkspace();
+      return Promise.all([loadPdfPage(page, true), loadPdfSource()]);
+    }
+
+    byId('editPdf').onclick = () => byId('editablePdfFile').click();
+    byId('editablePdfFile').onchange = async () => {
+      const input = byId('editablePdfFile');
+      const files = Array.from(input.files);
+      input.value = '';
+      if (!files.length || pdfMutating) return;
+      const pdfFiles = files.filter(file => /\.pdf$/i.test(file.name));
+      const sourceFiles = files.filter(file => /\.tex$/i.test(file.name));
+      if (pdfFiles.length !== 1 || sourceFiles.length > 1 || pdfFiles.length + sourceFiles.length !== files.length) {
+        pdfNotice('请选择一个 PDF，可以同时选择一个对应的 .tex 文件。', true);
+        return;
+      }
+      const [file] = pdfFiles;
+      const [sourceFile] = sourceFiles;
+      if (file.size > 32 * 1024 * 1024) {
+        pdfNotice('PDF 的大小上限为 32 MiB。', true);
+        return;
+      }
+      if (hasPdfChanges() && !confirm('当前文件有未保存的修改。仍要打开新的 PDF？')) return;
+      pdfMutating = true;
+      updatePdfButtons();
+      pdfNotice('正在打开所选 PDF…');
+      try {
+        const response = await pdfRequest('/api/pdf/open', {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/pdf',
+            'X-Editor-Token': token,
+            'X-PDF-Filename': encodeURIComponent(file.name),
+            ...(sourceFile ? { 'X-PDF-With-Tex': '1' } : {}),
+          },
+          body: file,
+        });
+        const openedPdf = await response.json();
+        let sourceError;
+        if (sourceFile) {
+          try {
+            if (!pdfLatexSourceAvailable) throw new Error('此会话不支持附加源码。');
+            if (sourceFile.size > 4 * 1024 * 1024) throw new Error('LaTeX 源码超过 4 MiB。');
+            const text = new TextDecoder('utf-8', { fatal: true }).decode(await sourceFile.arrayBuffer());
+            await pdfRequest(pdfUrlFor('', {}, openedPdf) + '/source', {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json', 'X-Editor-Token': token },
+              body: JSON.stringify({
+                document: sourceFile.name, text, version: null, pdfVersion: openedPdf.version,
+              }),
+            });
+          } catch (error) {
+            sourceError = error.message;
+          }
+        }
+        await openPdfWorkspace(openedPdf);
+        if (sourceError) pdfNotice('PDF 已打开。未能附加 LaTeX 源码。' + sourceError, true);
+      } catch (error) {
+        pdfNotice(error.message, true);
+      } finally {
+        pdfMutating = false;
+        updatePdfButtons();
       }
     };
+
+    function changePdfPage(page, refresh = false) {
+      if (pdfMutating || !discardPdfInput()) {
+        byId('pdfPageNumber').value = activePdfPage;
+        return;
+      }
+      void loadPdfPage(page, true, refresh);
+    }
+
+    byId('pdfPrevious').onclick = () => changePdfPage(activePdfPage - 1);
+    byId('pdfNext').onclick = () => changePdfPage(activePdfPage + 1);
+    byId('pdfPageNumber').onchange = event => changePdfPage(event.target.value);
+    byId('pdfPageNumber').onkeydown = event => {
+      if (event.key === 'Enter') event.target.blur();
+    };
+    byId('pdfRetryPage').onclick = () => changePdfPage(activePdfPage, true);
+    function toggleZoom(canvas, button) {
+      const actual = canvas.dataset.zoom !== 'actual';
+      canvas.dataset.zoom = actual ? 'actual' : 'fit';
+      button.textContent = actual ? '适应宽度' : '原尺寸';
+      button.setAttribute('aria-pressed', String(actual));
+    }
+
+    byId('pdfZoom').onclick = event => toggleZoom(byId('pdfCanvas'), event.currentTarget);
+    pdfSourceEditor.oninput = () => {
+      if (!pdfSource) return;
+      if (!hasPdfSourceInput()) pdfSourceDraftVersion = pdfSource.version;
+      storePdfSourceDraft();
+      if (pdfSourceDraftVersion === pdfSource.version) {
+        const savedStatus = pdfSource.document ? '源码与已保存版本一致' : '尚未附加 LaTeX 源码';
+        setStatus('pdfSourceStatus', hasPdfSourceInput() ? '有未编译修改' : savedStatus);
+      }
+      updatePdfButtons();
+    };
+    byId('pdfSourceRetry').onclick = () => {
+      if (hasPdfSourceInput() && !confirm('放弃当前源码草稿并重新读取？')) return;
+      void loadPdfSource(false);
+      void loadPdfPage(activePdfPage, false, true);
+    };
+
+    async function compilePdfSource() {
+      if (!activePdf || pdfEditing || !pdfSource || !pdfSourceEditor.value.trim() ||
+          pdfSourceLoading || pdfMutating || pdfPageRequest) return;
+      const replaceFine = activePdf.fineEdited === true;
+      if (replaceFine && !confirm('重新编译会替换当前 PDF 中已应用的文字精修。继续编译？')) return;
+      pdfMutating = true;
+      setStatus('pdfSourceStatus', '正在编译 LaTeX…');
+      updatePdfButtons();
+      try {
+        const response = await pdfRequest(pdfUrlFor() + '/source', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', 'X-Editor-Token': token },
+          signal: AbortSignal.timeout(115000),
+          body: JSON.stringify({
+            text: pdfSourceEditor.value,
+            version: pdfSourceDraftVersion,
+            pdfVersion: activePdf.version,
+            ...(replaceFine ? { replaceFine: true } : {}),
+          }),
+        });
+        const result = await response.json();
+        activePdf = result.pdf;
+        usePdfSource(result.source);
+        storePdfSourceDraft();
+        setStatus('pdfSourceStatus', '已保存并编译');
+        await loadPdfPage(activePdfPage);
+      } catch (error) {
+        setStatus('pdfSourceStatus', error.message, 'error');
+        if (error.status === 409) byId('pdfSourceRetry').hidden = false;
+      } finally {
+        pdfMutating = false;
+        updatePdfButtons();
+      }
+    }
+
+    byId('pdfSourceCompile').onclick = compilePdfSource;
+    byId('enterPdfEditing').onclick = () => {
+      if (!activePdf || activePdf.editable === false || pdfMutating || pdfPageRequest) return;
+      pdfEditing = true;
+      showWorkspace();
+      updatePdfButtons();
+      byId('returnToTex').focus();
+    };
+    byId('returnToTex').onclick = () => {
+      if (pdfMutating || !discardPdfInput()) return;
+      pdfEditing = false;
+      selectPdfText(null);
+      showWorkspace();
+      byId('enterPdfEditing').focus();
+    };
+    byId('pdfTextItems').onchange = event =>
+      pickPdfText(pdfTextItems.find(item => item.id === event.target.value) || null);
+    byId('pdfTextInput').oninput = () => {
+      byId('pdfEditError').hidden = true;
+      updatePdfButtons();
+    };
+    byId('pdfTextInput').onkeydown = event => {
+      if (event.key === 'Enter' && event.isComposing) event.preventDefault();
+      if (event.key === 'Escape' && !event.isComposing) selectPdfText(null);
+    };
+    byId('pdfCancel').onclick = () => selectPdfText(null);
+    byId('editedPdfDownload').onclick = async () => {
+      if (!activePdf || pdfMutating || pdfPageRequest || !discardPdfInput()) return;
+      if (hasPdfInput()) selectPdfText(null);
+      pdfMutating = true;
+      updatePdfButtons();
+      try {
+        const file = activePdf;
+        const response = await pdfRequest(pdfUrlFor('download'));
+        const url = URL.createObjectURL(await response.blob());
+        const link = document.createElement('a');
+        link.href = url;
+        link.download = file.name.replace(/\.pdf$/i, '') + '-编辑副本.pdf';
+        link.click();
+        setTimeout(() => URL.revokeObjectURL(url), 10000);
+        pdfExportedVersion = file.version;
+        storePdfSession();
+        pdfNotice('已生成 PDF 副本。');
+      } catch (error) {
+        if (error.status === 409) byId('pdfRetryPage').hidden = false;
+        pdfNotice(error.message, true);
+      } finally {
+        pdfMutating = false;
+        updatePdfButtons();
+      }
+    };
+
+    async function applyPdfText() {
+      if (!pdfEditing || pdfMutating || pdfPageRequest || !hasPdfInput()) return;
+      pdfMutating = true;
+      byId('pdfEditError').hidden = true;
+      pdfNotice('正在应用修改…');
+      updatePdfButtons();
+      try {
+        const response = await pdfRequest(pdfUrlFor() + '/edit', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', 'X-Editor-Token': token },
+          body: JSON.stringify({
+            version: activePdf.version, page: activePdfPage, item: selectedPdfText.id,
+            text: byId('pdfTextInput').value,
+          }),
+        });
+        activePdf = await response.json();
+        await loadPdfPage(activePdfPage, false, false, '已应用修改，可下载 PDF。');
+      } catch (error) {
+        pdfNotice('');
+        if (error.status === 409) {
+          byId('pdfRetryPage').hidden = false;
+          error.message = 'PDF 已更新。请重新载入当前页，再应用修改。';
+        }
+        byId('pdfEditError').textContent = error.message;
+        byId('pdfEditError').hidden = false;
+      } finally {
+        pdfMutating = false;
+        updatePdfButtons();
+      }
+    }
+
+    byId('pdfTextForm').onsubmit = event => {
+      event.preventDefault();
+      void applyPdfText();
+    };
+
+    async function restorePdfWorkspace(status, projectKey) {
+      if (!status.pdfEditingAvailable) return;
+      pdfLatexSourceAvailable = status.pdfLatexSourceAvailable === true;
+      byId('editPdf').hidden = false;
+      pdfSessionKey = 'codex-latex-editor.pdf-workspace:' + projectKey;
+      let saved;
+      try {
+        const record = sessionStorage.getItem(pdfSessionKey);
+        if (record !== null) saved = JSON.parse(record);
+      } catch {}
+      if (saved === null || saved?.mode === false) return;
+      if (saved?.selected) {
+        try {
+          const info = await pdfRequest('/api/pdf/' + encodeURIComponent(saved.selected));
+          const data = await info.json();
+          if (pdfMutating || activePdf) return;
+          await openPdfWorkspace(data, saved.page, saved.exported);
+          return;
+        } catch {}
+      }
+      if (!pdfMutating && !activePdf && status.initialPdf) await openPdfWorkspace(status.initialPdf);
+    }
 
     async function requestJSON(path, payload) {
       const options = { cache: 'no-store', signal: AbortSignal.timeout(5000) };
@@ -681,7 +1184,7 @@
     function setConflict() {
       conflict = true;
       clearTimeout(saveTimer);
-      byId('sourceConflict').hidden = false;
+      byId('sourceConflict').hidden = Boolean(activePdf);
       byId('compile').disabled = true;
       setStatus('save', '源码冲突', 'error');
       storeDraft();
@@ -743,7 +1246,6 @@
       viewEnd = viewStart + edited.length;
       editCount++;
       updatePosition();
-      setPreviewMode('live');
       storeDraft();
       setStatus('save', conflict ? '源码冲突' : composing ? '输入中' :
         savePromise ? '保存中…' : isDirty() ? '等待保存' : '已保存', conflict ? 'error' : '');
@@ -810,7 +1312,6 @@
 
     async function saveAndCompile() {
       if (!initialized || conflict || composing || manualRequest) return;
-      setPreviewMode('live');
       manualRequest = true;
       const force = !isDirty() && !savePromise;
       try {
@@ -838,12 +1339,15 @@
     document.addEventListener('keydown', event => {
       if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 's' && !event.isComposing) {
         event.preventDefault();
-        void saveAndCompile();
+        if (pdfEditing) void applyPdfText();
+        else if (activePdf) void compilePdfSource();
+        else void saveAndCompile();
       }
     });
     window.addEventListener('beforeunload', event => {
-      if (!isDirty() && !savePromise && !conflict) return;
+      if (!isDirty() && !savePromise && !conflict && !hasPdfChanges() && !pdfMutating) return;
       storeDraft();
+      storePdfSourceDraft();
       event.preventDefault();
       event.returnValue = '';
     });
@@ -912,14 +1416,12 @@
       const diagnostics = error ? String(latest.error || '编译器未返回详情。') : '';
       if (log.textContent !== diagnostics) log.textContent = diagnostics;
 
-      const pdfLink = byId('pdfLink');
       const download = byId('pdfDownload');
-      pdfLink.hidden = download.hidden = !hasPreview;
+      download.hidden = !hasPreview;
       byId('zoom').hidden = !hasPreview;
       if (hasPreview) {
-        pdfLink.href = download.href = pdfUrl(shown.buildId);
-        pdfLink.textContent = ready ? '打开 PDF' : '打开上次 PDF';
-        download.textContent = ready ? '下载 PDF' : '下载上次 PDF';
+        download.href = pdfUrl(shown.buildId);
+        download.title = ready ? '下载本次编译结果' : '下载上次成功编译的结果';
         const basename = documentName.split('/').at(-1) || 'main.tex';
         download.download = basename.replace(/\.tex$/i, '') + (ready ? '.pdf' : '-previous.pdf');
       }
@@ -992,13 +1494,7 @@
       failedImage = null;
       changePage(requestedPage);
     };
-    byId('zoom').onclick = () => {
-      const canvas = byId('canvas');
-      const actual = canvas.dataset.zoom !== 'actual';
-      canvas.dataset.zoom = actual ? 'actual' : 'fit';
-      byId('zoom').textContent = actual ? '适应宽度' : '原尺寸';
-      byId('zoom').setAttribute('aria-pressed', String(actual));
-    };
+    byId('zoom').onclick = event => toggleZoom(byId('canvas'), event.currentTarget);
 
     function queueStatus(delay) {
       clearTimeout(statusTimer);
@@ -1012,8 +1508,7 @@
     function setDocument(name) {
       if (!name || name === documentName) return;
       documentName = name;
-      byId('document').textContent = documentName;
-      byId('document').hidden = false;
+      updateWorkspaceHeader();
     }
 
     async function refreshStatus() {
@@ -1044,7 +1539,8 @@
         const status = await requestJSON('/api/status');
         const data = await requestJSON('/api/source');
         setDocument(status.document || data.document || 'main.tex');
-        draftKey = 'codex-latex-editor.draft:' + (status.projectId || data.projectId || token) + ':' + documentName;
+        const projectKey = status.projectId || data.projectId || token;
+        draftKey = 'codex-latex-editor.draft:' + projectKey + ':' + documentName;
         let draft;
         try { draft = JSON.parse(sessionStorage.getItem(draftKey)); } catch {}
         useDisk(data);
@@ -1062,6 +1558,7 @@
           }
         }
         queueStatus(0);
+        void restorePdfWorkspace(status, projectKey);
       } catch {
         setStatus('save', '连接失败，正在重试', 'error');
         setStatus('build', '连接失败，正在重试', 'error');
